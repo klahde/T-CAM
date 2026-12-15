@@ -1124,6 +1124,33 @@ export function cameraLocationAt(db, cameraId, at) {
   `).get(cameraId, at) || null;
 }
 
+/** A pin replaced sooner than this was a correction, not a camera being moved. */
+const PIN_SETTLES_MS = 24 * 3600000;
+
+/**
+ * Where a camera hung at a given moment, for a photo that may arrive long after.
+ *
+ * A card read in spring holds a winter taken from wherever the camera was THEN.
+ * Using its present pin would move the whole winter, and permanently, because a
+ * photo's position is written once. A pin nobody had set yet is answered by the
+ * first that stood: the camera was hanging somewhere before it was put on a map.
+ */
+export function cameraWhere(db, cameraId, at) {
+  const rows = cameraLocationHistory(db, cameraId);
+  const kept = rows.filter((r, i) => !rows[i + 1]
+    || Date.parse(rows[i + 1].effective_at) - Date.parse(r.effective_at) >= PIN_SETTLES_MS);
+  // An empty entry before the first pin means "not said yet" and is skipped. One
+  // after it means the pin was taken off, and stays unknown.
+  const first = kept.findIndex(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+  const said = first < 0 ? [] : kept.slice(first);
+  const t = Date.parse(at ?? '');
+  const then = said.filter(r => Date.parse(r.effective_at) <= t).pop() ?? said[0];
+  if (then) return { lat: then.lat, lng: then.lng, source: then.source };
+  const camera = db.prepare('SELECT * FROM cameras WHERE id = ?').get(cameraId);
+  const { lat, lng } = cameraPoint(camera);
+  return { lat, lng, source: camera ? locationSource(camera) : 'unknown' };
+}
+
 /**
  * Point a camera, or unpoint it.
  *
@@ -1237,9 +1264,7 @@ export function cameraDays(db, cameraId, { from = null, to = null } = {}) {
 export function upsertPhoto(db, { provider, cameraId, nativeId, takenAt,
   filePath = null, url = null, phash = null, raw = null }) {
   const id = `${provider}:${nativeId}`;
-  const camera = db.prepare('SELECT * FROM cameras WHERE id = ?').get(`${provider}:${cameraId}`);
-  const point = cameraPoint(camera);
-  const source = camera ? locationSource(camera) : 'unknown';
+  const point = cameraWhere(db, `${provider}:${cameraId}`, takenAt);
   db.prepare(`
     INSERT INTO photos (id, camera_id, native_id, taken_at, hour_utc, file_path,
                         url, phash, raw, location_lat, location_lng,
@@ -1257,7 +1282,7 @@ export function upsertPhoto(db, { provider, cameraId, nativeId, takenAt,
       -- would stamp today's pin on a photo whose position was never recorded.
   `).run(id, `${provider}:${cameraId}`, String(nativeId), takenAt, hourKey(takenAt),
     filePath, url, phash, raw ? JSON.stringify(raw) : null,
-    point.lat, point.lng, source, takenAt, nowIso());
+    point.lat, point.lng, point.source, takenAt, nowIso());
   const photo = db.prepare('SELECT * FROM photos WHERE id = ?').get(id);
   refreshPhotoEnvironment(db, photo.id);
   return photo;
@@ -1292,7 +1317,7 @@ export function refreshPhotoEnvironment(db, photoId, now = new Date()) {
   const observedThrough = Math.min(nowMs, centre + 24 * hourMs);
   const elapsed = expected.filter(h => Date.parse(h) <= observedThrough);
   // Where the weather is looked up: the position recorded with the photo, else
-  // the camera's present one. The second is a stand-in and says so — it serves
+  // the best the pin history can say. The second is a stand-in and says so — it serves
   // photos imported before the camera was pinned, whose own location stays
   // unknown. An archive cell is miles across, so it is fair for weather even
   // where it would be a false claim about the camera.
@@ -1301,7 +1326,7 @@ export function refreshPhotoEnvironment(db, photoId, now = new Date()) {
     locationId = weatherLocationFor(db, p.location_lat, p.location_lng)?.id ?? null;
     basis = 'at-capture';
   } else {
-    const at = cameraPoint(p);
+    const at = cameraWhere(db, p.camera_id, p.taken_at);
     locationId = weatherLocationFor(db, at.lat, at.lng)?.id ?? null;
     if (locationId) basis = 'current-camera';
   }

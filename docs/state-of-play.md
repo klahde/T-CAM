@@ -344,6 +344,24 @@ can see across rather than shoot down. The map clamps a drag to those; the
 database's own check is looser (above 0, below 90) because it is guarding
 against nonsense arriving over the API, not enforcing a judgement.
 
+## Photos that arrive months late
+
+Card photos can be loaded long after they were taken, so nothing may assume a
+photo is recent or that its camera has not moved since.
+
+- A camera going quiet is `silent`, never "no deer".
+- A late photo takes its camera's position from the pin history at the moment it
+  was TAKEN (`cameraWhere()`), even if the camera has been re-pinned since. A pin
+  replaced within 24 hours counts as a correction, not a move.
+- Weather for old dates is fetched by the next sync, back to the oldest photo.
+- **Not built: there is no card importer.** It has to match camera to card, take
+  the time from EXIF (and allow for a clock that reset when the battery died),
+  skip pictures already sent, and put `camera_days` right: a day recorded silent
+  or quota-dark was in truth watched if the card shows the camera running.
+  Until that last part, card visits count but stay out of every rate.
+- Activity is kept per camera. One re-hung elsewhere takes its history with it
+  on the map, to its new pin.
+
 ## Photos on the card cannot be fetched remotely — settled 2026-09-08
 
 Kent asked whether the photos a FLEX-M / FLEX-M2 keeps on its SD card but

@@ -432,3 +432,26 @@ test('cameras list joins their property name', () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].property_name, 'Home 40');
 });
+
+test('a photo loaded months late gets the spot its camera hung in THEN', () => {
+  // A card can be read long after its photos were taken, quite possibly once the
+  // camera has been re-hung and re-pinned.
+  const db = openDb(fs.mkdtempSync(path.join(os.tmpdir(), 'trailcam-late-')));
+  const cam = upsertCamera(db, { id: 'late', name: 'Late', lat: null, lng: null }, { provider: 'spypoint' });
+  // Synced for days before anybody put it on the map.
+  db.prepare('UPDATE camera_location_history SET effective_at = ?').run('2026-12-12T00:00:00.000Z');
+  const pin = (lat, at) => {
+    setCameraPlacement(db, cam.id, lat === null ? null : { lat, lng: -90.65 });
+    db.prepare('UPDATE camera_location_history SET effective_at = ? WHERE id = (SELECT MAX(id) FROM camera_location_history)').run(at);
+  };
+  const shot = (n, takenAt) => upsertPhoto(db, { provider: 'spypoint', cameraId: 'late', nativeId: n, takenAt }).location_lat;
+  pin(44.5, '2026-12-15T23:04:00.000Z');         // a slip of the mouse...
+  pin(44.12, '2026-12-15T23:05:00.000Z');        // ...put right a minute later
+  pin(44.2, '2027-04-10T12:00:00.000Z');         // moved in spring, card not yet read
+  assert.equal(shot('before', '2026-12-13T12:00:00.000Z'), 44.12, 'before any pin: the first one that stood, not the slip');
+  assert.equal(shot('winter', '2027-02-01T12:00:00.000Z'), 44.12, 'not where the camera is now');
+  assert.equal(shot('after', '2027-04-11T12:00:00.000Z'), 44.2);
+  pin(null, '2027-05-01T12:00:00.000Z');
+  assert.equal(shot('gone', '2027-05-03T12:00:00.000Z'), null, 'a pin taken off is unknown, not the old spot');
+  assert.equal(shot('late', '2027-02-02T12:00:00.000Z'), 44.12);
+});

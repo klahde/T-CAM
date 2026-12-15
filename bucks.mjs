@@ -15,7 +15,7 @@
  * it refuses them below a floor.
  */
 
-import { cameraPoint, distanceM } from './db.mjs';
+import { cameraWhere, distanceM } from './db.mjs';
 import { bandFor, BANDS } from './estimate.mjs';
 import { dayOf } from './camera-days.mjs';
 import { photoContext } from './photo-context.mjs';
@@ -46,9 +46,9 @@ export function buckSightings(db, buckId) {
     if (seen.has(key)) continue;
     seen.add(key);
 
-    // Where the camera stood when it took this, else where it stands now.
+    // Where the camera stood when it took this, else the best its pins can say.
     const recorded = Number.isFinite(r.location_lat) && Number.isFinite(r.location_lng);
-    const at = recorded ? { lat: r.location_lat, lng: r.location_lng } : cameraPoint(r);
+    const at = recorded ? { lat: r.location_lat, lng: r.location_lng } : cameraWhere(db, r.camera_id, r.taken_at);
     const placed = Number.isFinite(at.lat) && Number.isFinite(at.lng);
     const before = out[out.length - 1];
     out.push({
