@@ -131,7 +131,8 @@ function main() {
   // DMS strings and geohashes unless the owner explicitly opts in.
   const showCoordinates = argv.includes('--show-coordinates');
   const printReport = lines => console.log(lines.map(line =>
-    showCoordinates || !/(?:lat -?\d|lng -?\d|DMS  |hash \")/.test(line)
+    showCoordinates || !(line.includes('lat ') || line.includes('lng ')
+      || line.includes('DMS  ') || line.includes('hash "'))
       ? line : '  [exact coordinate details hidden; pass --show-coordinates to reveal]'
   ).join('\n') + '\n');
 
