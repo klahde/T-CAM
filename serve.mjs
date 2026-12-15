@@ -30,7 +30,7 @@ import {
   openDb, allCameras, counts, allStands, createStand, updateStand, deleteStand,
   STAND_TYPES, COMPASS, saveTerrainGrid, terrainGridCovering, terrainGridAt,
   allMarkers, createMarker, updateMarker, deleteMarker, MARKER_KINDS, MARKER_LABELS,
-  groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions,
+  groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions, recentlyReviewedVisits,
   detectionsForVisit, addDetection, updateDetection, deleteDetection, checkDetection,
   setCameraView, setCameraPlacement, cameraPoint, cameraDays,
   allBucks, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
@@ -1117,6 +1117,11 @@ export function createServer({ out = OPT.out } = {}) {
           detections: detectionsForVisit(db, v.id).map(detectionForClient),
           wind: visitWind(db, v.camera_id, vRows),
         });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/recently-reviewed') {
+        const limit = Number(url.searchParams.get('limit')) || 50;
+        return sendJson(res, 200, { visits: recentlyReviewedVisits(db, limit) });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/review-audit') {
