@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  compassOf, climatology, standCoverage, fetchArchive, SEASON_MONTHS, COMPASS,
+  compassOf, climatology, standCoverage, fetchArchive, fetchHistoricalHours,
+  SEASON_MONTHS, COMPASS,
 } from '../wind-history.mjs';
 import { openDb, saveWindClimatology, windClimatology, createStand } from '../db.mjs';
 import { createServer } from '../serve.mjs';
@@ -177,6 +178,28 @@ test('the archive is fetched one year at a time', async t => {
   assert.equal(calls.length, 3);
   assert.ok(calls.some(u => u.includes('2022')) && calls.some(u => u.includes('2024')));
   assert.ok(calls.every(u => u.includes('sunrise')), 'sunrise is needed to place the windows');
+});
+
+test('historical hourly weather is normalized with UTC timestamps and provenance-ready units', async t => {
+  const { server, calls } = await fakeArchiveServer(() => ({ hourly: {
+    time: ['2025-11-05T07:00', '2025-11-05T08:00'],
+    temperature_2m: [0, 10], pressure_msl: [1013.25, 1000],
+    wind_speed_10m: [10, 20], wind_direction_10m: [180, 200],
+    precipitation: [2.54, 0], cloud_cover: [80, 20],
+    relative_humidity_2m: [90, 70], dew_point_2m: [-1, 5],
+    apparent_temperature: [-2, 8], wind_gusts_10m: [15, 25],
+    rain: [2.54, 0], snowfall: [0, 0], weather_code: [61, 1],
+  } }));
+  t.after(() => { server.close(); delete process.env.TRAILCAM_ARCHIVE_URL; });
+  const rows = await fetchHistoricalHours(44.12, -90.65, {
+    start: '2025-11-05T07:00:00Z', end: '2025-11-05T08:00:00Z',
+  });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].hour, '2025-11-05T07:00:00Z');
+  assert.equal(Math.round(rows[0].tempF), 32);
+  assert.equal(Math.round(rows[0].windMph * 100) / 100, 6.21);
+  assert.equal(rows[0].precipIn, 0.1);
+  assert.ok(calls[0].includes('timezone=GMT'));
 });
 
 test('bad coordinates are refused before any request', async t => {

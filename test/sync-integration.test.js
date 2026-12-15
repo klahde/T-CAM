@@ -65,7 +65,7 @@ const CAMERA = (id, name, lng, lat) => ({
  * `extraCameras` are appended to the account, which is how a model the
  * extraction has never met gets in front of the real sync.
  */
-async function fakeSpypoint(extraCameras = []) {
+async function fakeSpypoint(extraCameras = [], { weather = true } = {}) {
   const photos = {
     // originName is the camera's own file counter. cam1 skips PICT0002: one
     // photo that exists on its card and never transmitted.
@@ -114,6 +114,15 @@ async function fakeSpypoint(extraCameras = []) {
         }));
         return json({ photos: list });
       }
+      if (req.url.startsWith('/archive?')) {
+        if (!weather) { res.writeHead(503); return res.end(); }
+        const q = new URL(req.url, 'http://x').searchParams;
+        const time = [];
+        for (let ms = Date.parse(q.get('start_date')); ms < Date.parse(q.get('end_date')) + 86400000; ms += 3600000) {
+          time.push(new Date(ms).toISOString().slice(0, 16));
+        }
+        return json({ hourly: { time, temperature_2m: time.map(() => 10), wind_speed_10m: time.map(() => 10) } });
+      }
       if (req.url.startsWith('/img/')) {
         res.writeHead(200, { 'content-type': 'image/jpeg' });
         return res.end(JPEG);
@@ -132,6 +141,8 @@ async function sync(port, out, extra = [], password = 'correct-horse') {
       env: {
         ...process.env,
         SPYPOINT_API_BASE: `http://127.0.0.1:${port}`,
+        // Without this every run of this file asked the real weather service.
+        TRAILCAM_ARCHIVE_URL: `http://127.0.0.1:${port}/archive`,
         SPYPOINT_EMAIL: 'test@example.invalid',
         SPYPOINT_PASSWORD: password,
       },
@@ -201,6 +212,28 @@ test('a full sync lands cameras, photos and detections in the database', async t
   const jpgs = fs.readdirSync(path.join(out, 'photos'), { recursive: true })
     .filter(f => String(f).endsWith('.jpg'));
   assert.equal(jpgs.length, 3, 'the images really were written to disk');
+  db.close();
+});
+
+test('a sync fills the weather around its photos, and a dead weather service costs only the weather', async t => {
+  const up = await fakeSpypoint();
+  const down = await fakeSpypoint([], { weather: false });
+  t.after(() => { up.server.close(); down.server.close(); });
+
+  const good = tmp();
+  await sync(up.port, good);
+  let db = openRead(good);
+  assert.ok(db.prepare("SELECT COUNT(*) n FROM weather_hours WHERE source = 'open-meteo-archive'").get().n >= 49);
+  assert.deepEqual(db.prepare('SELECT DISTINCT status FROM photo_environment').all().map(r => r.status), ['complete']);
+  db.close();
+
+  const bad = tmp();
+  const { stdout, stderr } = await sync(down.port, bad);
+  assert.match(stdout, /Done: 3 new photo\(s\)/, 'the photos still landed');
+  assert.match(stderr, /Weather context: location \d+ deferred/);
+  assert.doesNotMatch(stderr, /44\.1|-?90\.6/, 'the property is never printed');
+  db = openRead(bad);
+  assert.deepEqual(db.prepare('SELECT DISTINCT status FROM photo_environment').all().map(r => r.status), ['partial']);
   db.close();
 });
 

@@ -1,4 +1,4 @@
-# State of play — 2026-09-08
+# State of play — 2026-12-15
 
 Written so a fresh session (or a future you) can pick this up cold. What works,
 what does not, what is next, and what is still unverified.
@@ -55,6 +55,10 @@ Rules for anything added from here:
 | **Scouting markers** — rubs, scrapes, beds, trails, plots, water, access | Browser-verified end to end with a real mouse |
 | **Offline map cache** — tiles kept on disk, bounded "save this view" | Browser-verified: the page contacts no external host directly |
 | **Review screen** (`/review`) — visits, tagging, bucks, keyboard-driven | Driven end to end in a browser against generated stand-in frames |
+| **Ranked buck choices** — known bucks are ordered by confirmed visits on the current camera in the last 30 days and by matching time of day; counts are visit-grain and AI claims are excluded | 24 focused review tests and the full 1,013-test suite pass; browser/live camera data not used |
+| **Historical camera locations** — append-only provider/manual/unknown location history, effective-location snapshots on newly imported photos, and a `/api/cameras/:id/location-history` endpoint | Migration 21; focused database/review/page tests and the full 1,015-test suite pass. Existing photos remain location-unknown rather than receiving guessed historical positions |
+| **Photo environmental context** — weather for the day before, the moment and the day after each photo (`photo-context.mjs`), one line of it on the review screen, the 49 hours at `/api/photos/:id/environment`. The sync keeps the hourly record CONTINUOUS from the first photo to now, quiet hours included | Migrations 22–23. Live on 2026-12-15 against the real Open-Meteo archive at the invented location: 551 hours, then nothing to ask for on a second run. Upgrade run on a throwaway copy of the real database. Review screen read back and looked at in headless Chrome with made-up visits. **Not yet run:** a real camera sync. Hours under six days old are marked `preliminary` and asked for again once settled |
+| **Sun and moon for each photo** (`sky.mjs`) — sunrise, sunset, three twilights, light band, moon phase, rise, set, transit, height and bearing; calculated on demand, never stored | Checked against published reference times (sun within 3 minutes, moonrise and moonset within 5). Flat-horizon figures: a ridge is not accounted for |
 | **Wind history** — which winds blow during season, and what each stand is worth | Live: 9,751 huntable hours across 7 seasons at the property |
 | **Walk-in routes** — draw the approach, judged against the wind like a stand | Browser-verified end to end; geometry checked against hand-reasoned cases |
 | **Collar ingest** (`calibrate-planner.mjs`) — reads a published GPS dataset | Verified against a fixture with a planted effect; **awaiting the real file** |

@@ -81,8 +81,11 @@ const fromJulian = j => (j + 0.5 - J1970) * 86400000;
  * Returns nulls above the arctic circle in the seasons where the sun does not
  * cross the horizon — a real case that must not come back as NaN and be
  * compared against silently.
+ *
+ * `altitude` asks when the sun crosses some other height: -6, -12 and -18 are
+ * civil, nautical and astronomical twilight.
  */
-export function sunTimes(whenMs, lat, lng) {
+export function sunTimes(whenMs, lat, lng, altitude = -0.833) {
   const n = Math.round(toJulian(whenMs) - J2000 + 0.0008);
   const Jstar = n - lng / 360;                                    // mean solar time
   const M = (357.5291 + 0.98560028 * Jstar) % 360;                // solar mean anomaly
@@ -94,7 +97,7 @@ export function sunTimes(whenMs, lat, lng) {
   const decl = Math.asin(Math.sin(rad(lambda)) * Math.sin(rad(23.44)));
   // -0.833 degrees is the standard sunrise altitude: the sun's radius plus
   // atmospheric refraction at the horizon.
-  const cosOmega = (Math.sin(rad(-0.833)) - Math.sin(rad(lat)) * Math.sin(decl))
+  const cosOmega = (Math.sin(rad(altitude)) - Math.sin(rad(lat)) * Math.sin(decl))
     / (Math.cos(rad(lat)) * Math.cos(decl));
   if (!Number.isFinite(cosOmega) || cosOmega > 1 || cosOmega < -1) {
     return { sunrise: null, sunset: null, noon: fromJulian(Jtransit), polar: true };

@@ -798,6 +798,74 @@ const MIGRATIONS = [
       db.exec('CREATE INDEX review_audit_time ON review_audit(changed_at);');
     },
   },
+  {
+    version: 21,
+    name: 'historical camera locations',
+    up: db => {
+      // Current camera coordinates are mutable provider state. Keep an
+      // append-only record of what location was effective, while leaving old
+      // photos unknown when the database never recorded their past position.
+      db.exec(`
+        CREATE TABLE camera_location_history (
+          id          INTEGER PRIMARY KEY,
+          camera_id   TEXT NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+          effective_at TEXT NOT NULL,
+          lat         REAL,
+          lng         REAL,
+          source      TEXT NOT NULL CHECK (source IN ('manual', 'provider-gps', 'unknown')),
+          created_at  TEXT NOT NULL
+        );
+      `);
+      db.exec('CREATE INDEX camera_location_history_lookup ON camera_location_history(camera_id, effective_at);');
+      db.exec('ALTER TABLE photos ADD COLUMN location_lat REAL;');
+      db.exec('ALTER TABLE photos ADD COLUMN location_lng REAL;');
+      db.exec('ALTER TABLE photos ADD COLUMN location_source TEXT;');
+      db.exec('ALTER TABLE photos ADD COLUMN location_at TEXT;');
+    },
+  },
+  {
+    version: 22,
+    name: 'photo environmental context windows',
+    up: db => {
+      // This is a compact link and completeness record, not a copy of the
+      // hourly weather. One shared weather hour can serve many photos.
+      db.exec(`
+        CREATE TABLE photo_environment (
+          photo_id       TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+          location_id    INTEGER REFERENCES weather_locations(id),
+          location_basis TEXT,   -- 'at-capture' or 'current-camera'
+          start_hour_utc TEXT,
+          centre_hour_utc TEXT,
+          end_hour_utc   TEXT,
+          expected_hours INTEGER NOT NULL DEFAULT 49,
+          observed_hours INTEGER NOT NULL DEFAULT 0,
+          missing_hours  INTEGER NOT NULL DEFAULT 0,
+          after_pending  INTEGER NOT NULL DEFAULT 1,
+          status         TEXT NOT NULL CHECK (status IN ('no-location', 'pending', 'partial', 'complete')),
+          updated_at     TEXT NOT NULL
+        );
+      `);
+      db.exec('CREATE INDEX photo_environment_location ON photo_environment(location_id, start_hour_utc);');
+    },
+  },
+  {
+    version: 23,
+    name: 'weather provenance fields',
+    up: db => {
+      db.exec("ALTER TABLE weather_hours ADD COLUMN source TEXT NOT NULL DEFAULT 'archive'");
+      db.exec("ALTER TABLE weather_hours ADD COLUMN quality TEXT NOT NULL DEFAULT 'observed'");
+      db.exec('ALTER TABLE weather_hours ADD COLUMN retrieved_at TEXT');
+      // Fields the archive supplies that the first hourly table had no room
+      // for. Sun and moon are deliberately NOT here: they are arithmetic on a
+      // time and a place (sky.mjs), so storing them on a provider's weather row
+      // would label a calculation as an observation, and lose it whenever the
+      // weather was missing.
+      for (const c of ['humidity_pct', 'dew_point_f', 'apparent_f', 'gust_mph',
+        'rain_in', 'snowfall_in', 'weather_code']) {
+        db.exec(`ALTER TABLE weather_hours ADD COLUMN ${c} REAL`);
+      }
+    },
+  },
 ];
 
 export const STAND_TYPES = ['stand', 'tripod', 'ground-blind', 'box-blind', 'saddle', 'other'];
@@ -960,10 +1028,13 @@ export function weatherLocationFor(db, lat, lng) {
  */
 export function upsertCamera(db, row, { provider, accountLabel = null, raw = null } = {}) {
   const id = `${provider}:${row.id}`;
-  const loc = weatherLocationFor(db, row.lat, row.lng);
   const now = nowIso();
   const existing = db.prepare(
-    'SELECT id, first_seen_at, property_id, view FROM cameras WHERE id = ?').get(id);
+    'SELECT id, first_seen_at, property_id, view, placed_lat, placed_lng FROM cameras WHERE id = ?').get(id);
+  // Weather follows the EFFECTIVE pin, so a camera with no GPS that somebody
+  // placed by hand has weather too.
+  const at = cameraPoint({ ...row, placed_lat: existing?.placed_lat, placed_lng: existing?.placed_lng });
+  const loc = weatherLocationFor(db, at.lat, at.lng);
 
   db.prepare(`
     INSERT INTO cameras (
@@ -1002,7 +1073,55 @@ export function upsertCamera(db, row, { provider, accountLabel = null, raw = nul
     raw ? JSON.stringify(raw) : null, existing?.view ?? null,
     existing?.first_seen_at ?? now, now);
 
-  return db.prepare('SELECT * FROM cameras WHERE id = ?').get(id);
+  const updated = db.prepare('SELECT * FROM cameras WHERE id = ?').get(id);
+  recordCameraLocation(db, updated, now);
+  return updated;
+}
+
+function locationSource(r) {
+  if (Number.isFinite(r?.placed_lat) && Number.isFinite(r?.placed_lng)) return 'manual';
+  if (Number.isFinite(r?.lat) && Number.isFinite(r?.lng)) return 'provider-gps';
+  return 'unknown';
+}
+
+function recordCameraLocation(db, camera, effectiveAt = nowIso()) {
+  if (!camera) return;
+  const source = locationSource(camera);
+  const previous = db.prepare(`
+    SELECT * FROM camera_location_history
+    WHERE camera_id = ? ORDER BY effective_at DESC, id DESC LIMIT 1
+  `).get(camera.id);
+  const same = previous && previous.source === source
+    && previous.lat === (source === 'manual' ? camera.placed_lat : camera.lat)
+    && previous.lng === (source === 'manual' ? camera.placed_lng : camera.lng);
+  if (same) return previous;
+  const lat = source === 'manual' ? camera.placed_lat : source === 'provider-gps' ? camera.lat : null;
+  const lng = source === 'manual' ? camera.placed_lng : source === 'provider-gps' ? camera.lng : null;
+  db.prepare(`
+    INSERT INTO camera_location_history
+      (camera_id, effective_at, lat, lng, source, created_at)
+    VALUES (?,?,?,?,?,?)
+  `).run(camera.id, effectiveAt, lat, lng, source, nowIso());
+  return db.prepare(`
+    SELECT * FROM camera_location_history
+    WHERE camera_id = ? ORDER BY effective_at DESC, id DESC LIMIT 1
+  `).get(camera.id);
+}
+
+export function cameraLocationHistory(db, cameraId) {
+  return db.prepare(`
+    SELECT * FROM camera_location_history
+    WHERE camera_id = ? ORDER BY effective_at, id
+  `).all(cameraId);
+}
+
+export function cameraLocationAt(db, cameraId, at) {
+  if (!cameraId || !at) return null;
+  return db.prepare(`
+    SELECT * FROM camera_location_history
+    WHERE camera_id = ? AND effective_at <= ?
+    ORDER BY effective_at DESC, id DESC LIMIT 1
+  `).get(cameraId, at) || null;
 }
 
 /**
@@ -1047,6 +1166,10 @@ export function setCameraPlacement(db, id, at) {
   `).get(clear ? null : at.lat, clear ? null : at.lng,
     clear ? null : nowIso(), nowIso(), id);
   if (!r) throw new Error(`no camera ${id}`);
+  recordCameraLocation(db, r);
+  const point = cameraPoint(r);
+  r.weather_location_id = weatherLocationFor(db, point.lat, point.lng)?.id ?? null;
+  db.prepare('UPDATE cameras SET weather_location_id = ? WHERE id = ?').run(r.weather_location_id, id);
   return r;
 }
 
@@ -1114,10 +1237,14 @@ export function cameraDays(db, cameraId, { from = null, to = null } = {}) {
 export function upsertPhoto(db, { provider, cameraId, nativeId, takenAt,
   filePath = null, url = null, phash = null, raw = null }) {
   const id = `${provider}:${nativeId}`;
+  const camera = db.prepare('SELECT * FROM cameras WHERE id = ?').get(`${provider}:${cameraId}`);
+  const point = cameraPoint(camera);
+  const source = camera ? locationSource(camera) : 'unknown';
   db.prepare(`
     INSERT INTO photos (id, camera_id, native_id, taken_at, hour_utc, file_path,
-                        url, phash, raw, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?)
+                        url, phash, raw, location_lat, location_lng,
+                        location_source, location_at, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET
       taken_at = excluded.taken_at, hour_utc = excluded.hour_utc,
       -- A downloaded file already on disk is not un-downloaded by a re-sync
@@ -1126,9 +1253,170 @@ export function upsertPhoto(db, { provider, cameraId, nativeId, takenAt,
       url = excluded.url,
       phash = COALESCE(excluded.phash, photos.phash),
       raw = excluded.raw
+      -- location_* is written once, at first import. Filling it on a re-sync
+      -- would stamp today's pin on a photo whose position was never recorded.
   `).run(id, `${provider}:${cameraId}`, String(nativeId), takenAt, hourKey(takenAt),
-    filePath, url, phash, raw ? JSON.stringify(raw) : null, nowIso());
-  return db.prepare('SELECT * FROM photos WHERE id = ?').get(id);
+    filePath, url, phash, raw ? JSON.stringify(raw) : null,
+    point.lat, point.lng, source, takenAt, nowIso());
+  const photo = db.prepare('SELECT * FROM photos WHERE id = ?').get(id);
+  refreshPhotoEnvironment(db, photo.id);
+  return photo;
+}
+
+const hourMs = 3600000;
+
+function environmentHours(start, end) {
+  const a = Date.parse(start), b = Date.parse(end);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return [];
+  const out = [];
+  for (let ms = a; ms <= b; ms += hourMs) out.push(new Date(ms).toISOString().slice(0, 13) + ':00:00Z');
+  return out;
+}
+
+/** Refresh one photo's shared hourly context and completeness facts. */
+export function refreshPhotoEnvironment(db, photoId, now = new Date()) {
+  const p = db.prepare(`
+    SELECT p.*, c.lat, c.lng, c.placed_lat, c.placed_lng
+    FROM photos p JOIN cameras c ON c.id = p.camera_id
+    WHERE p.id = ?
+  `).get(photoId);
+  if (!p || !p.taken_at) return null;
+  const centre = Date.parse(p.taken_at);
+  if (!Number.isFinite(centre)) return null;
+  const start = new Date(centre - 24 * hourMs).toISOString();
+  const end = new Date(centre + 24 * hourMs).toISOString();
+  const centreHour = hourKey(p.taken_at);
+  const startHour = hourKey(start), endHour = hourKey(end);
+  const expected = environmentHours(startHour, endHour);
+  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const observedThrough = Math.min(nowMs, centre + 24 * hourMs);
+  const elapsed = expected.filter(h => Date.parse(h) <= observedThrough);
+  // Where the weather is looked up: the position recorded with the photo, else
+  // the camera's present one. The second is a stand-in and says so — it serves
+  // photos imported before the camera was pinned, whose own location stays
+  // unknown. An archive cell is miles across, so it is fair for weather even
+  // where it would be a false claim about the camera.
+  let locationId = null, basis = null;
+  if (Number.isFinite(p.location_lat) && Number.isFinite(p.location_lng)) {
+    locationId = weatherLocationFor(db, p.location_lat, p.location_lng)?.id ?? null;
+    basis = 'at-capture';
+  } else {
+    const at = cameraPoint(p);
+    locationId = weatherLocationFor(db, at.lat, at.lng)?.id ?? null;
+    if (locationId) basis = 'current-camera';
+  }
+  let observed = 0;
+  if (locationId && elapsed.length) {
+    const placeholders = elapsed.map(() => '?').join(',');
+    observed = db.prepare(`
+      SELECT COUNT(*) n FROM weather_hours
+      WHERE location_id = ? AND hour_utc IN (${placeholders})
+    `).get(locationId, ...elapsed).n;
+  }
+  const afterPending = nowMs < centre + 24 * hourMs;
+  const missing = Math.max(0, elapsed.length - Number(observed));
+  const status = !locationId ? 'no-location'
+    : missing === 0 && !afterPending ? 'complete'
+      : missing === 0 ? 'pending' : 'partial';
+  db.prepare(`
+    INSERT INTO photo_environment
+      (photo_id, location_id, location_basis, start_hour_utc, centre_hour_utc, end_hour_utc,
+       expected_hours, observed_hours, missing_hours, after_pending, status, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(photo_id) DO UPDATE SET
+      location_id = excluded.location_id, location_basis = excluded.location_basis,
+      start_hour_utc = excluded.start_hour_utc,
+      centre_hour_utc = excluded.centre_hour_utc, end_hour_utc = excluded.end_hour_utc,
+      expected_hours = excluded.expected_hours, observed_hours = excluded.observed_hours,
+      missing_hours = excluded.missing_hours, after_pending = excluded.after_pending,
+      status = excluded.status, updated_at = excluded.updated_at
+  `).run(photoId, locationId, basis, startHour, centreHour, endHour, expected.length,
+    Number(observed), missing, afterPending ? 1 : 0, status, nowIso());
+  return db.prepare('SELECT * FROM photo_environment WHERE photo_id = ?').get(photoId);
+}
+
+export function photoEnvironment(db, photoId, { refresh = true, now = new Date() } = {}) {
+  const read = () => db.prepare('SELECT * FROM photo_environment WHERE photo_id = ?').get(photoId) || null;
+  const have = read();
+  // A complete window is history and cannot change, so reading it is only a read.
+  if (!refresh || have?.status === 'complete') return have;
+  return refreshPhotoEnvironment(db, photoId, now) ?? read();
+}
+
+/**
+ * Bring every unfinished window up to date: photos that never had one (they
+ * predate the table), ones whose camera has since been pinned, and ones still
+ * waiting on their after-window.
+ */
+export function refreshPendingPhotoEnvironments(db, now = new Date()) {
+  const rows = db.prepare(`
+    SELECT p.id FROM photos p
+    LEFT JOIN photo_environment pe ON pe.photo_id = p.id
+    WHERE p.taken_at IS NOT NULL AND (pe.photo_id IS NULL OR pe.status <> 'complete')
+  `).all();
+  db.exec('BEGIN');
+  try {
+    const out = rows.map(r => refreshPhotoEnvironment(db, r.id, now));
+    db.exec('COMMIT');
+    return out;
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+}
+
+/** Days in one archive request: a year, so one failure never loses the lot. */
+const MAX_SPAN_DAYS = 366;
+
+/**
+ * How far back the record is kept. A camera whose clock reset stamps its photos
+ * years ago, and one such photo must not ask for decades of weather.
+ */
+const MAX_HISTORY_DAYS = 5 * 366;
+
+/**
+ * Open-Meteo's settled reanalysis (ERA5) runs five days behind; fresher hours
+ * come from its weather model and are revised. They are kept, marked
+ * 'preliminary', and asked for once more when the settled figure exists.
+ */
+export const SETTLED_DAYS = 6;
+export const weatherQuality = (hour, now = new Date()) =>
+  +now - Date.parse(hour) >= SETTLED_DAYS * 24 * hourMs ? 'observed' : 'preliminary';
+
+/**
+ * The stretches of hourly weather still missing, per location, as whole UTC days.
+ *
+ * From the first photo's window to NOW without a break, not just the hours
+ * around photos. design.md section 7 is the reason: weather recorded only where
+ * a photo exists means every hour in the table contains a deer, and the quiet
+ * hours every rate is divided by are gone.
+ *
+ * Never past `now`: the archive refuses a future date outright, and an hour
+ * that has not happened has no history. Hours already held are not asked for
+ * again, so a nightly sync costs one short request.
+ */
+export function weatherGaps(db, now = new Date()) {
+  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const locations = db.prepare(`
+    SELECT pe.location_id, wl.lat, wl.lng, MIN(pe.start_hour_utc) AS since
+    FROM photo_environment pe JOIN weather_locations wl ON wl.id = pe.location_id
+    GROUP BY pe.location_id
+  `).all();
+  return locations.map(loc => {
+    const have = new Set(db.prepare('SELECT hour_utc, quality FROM weather_hours WHERE location_id = ?')
+      .all(loc.location_id)
+      .filter(r => r.quality === 'observed' || weatherQuality(r.hour_utc, nowMs) === 'preliminary')
+      .map(r => r.hour_utc));
+    const floor = hourKey(new Date(nowMs - MAX_HISTORY_DAYS * 24 * hourMs).toISOString());
+    const since = loc.since > floor ? loc.since : floor;
+    const days = [...new Set(environmentHours(since, new Date(nowMs).toISOString())
+      .filter(h => !have.has(h)).map(h => h.slice(0, 10)))];
+    const spans = [];
+    for (const day of days) {
+      const last = spans[spans.length - 1];
+      const follows = last && Date.parse(day) - Date.parse(last.end) === 24 * hourMs;
+      if (follows && (Date.parse(day) - Date.parse(last.start)) / (24 * hourMs) < MAX_SPAN_DAYS) last.end = day;
+      else spans.push({ start: day, end: day });
+    }
+    return { locationId: loc.location_id, lat: loc.lat, lng: loc.lng, spans };
+  }).filter(l => l.spans.length);
 }
 
 export function addDetection(db, { photoId, species = null, count = 1,
@@ -1177,19 +1465,32 @@ export function upsertBuck(db, name, notes = null) {
   return db.prepare('SELECT * FROM bucks WHERE name = ?').get(name);
 }
 
-export function upsertWeatherHour(db, locationId, hour, w) {
+export function upsertWeatherHour(db, locationId, hour, w, {
+  source = 'archive', quality = 'observed', retrievedAt = nowIso(),
+} = {}) {
   db.prepare(`
     INSERT INTO weather_hours (location_id, hour_utc, temp_f, pressure_inhg,
-                               wind_mph, wind_dir, precip_in, cloud_pct, moon_illum)
-    VALUES (?,?,?,?,?,?,?,?,?)
+                               wind_mph, wind_dir, precip_in, cloud_pct, moon_illum,
+                               humidity_pct, dew_point_f, apparent_f, gust_mph,
+                               rain_in, snowfall_in, weather_code,
+                               source, quality, retrieved_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(location_id, hour_utc) DO UPDATE SET
       temp_f = excluded.temp_f, pressure_inhg = excluded.pressure_inhg,
       wind_mph = excluded.wind_mph, wind_dir = excluded.wind_dir,
       precip_in = excluded.precip_in, cloud_pct = excluded.cloud_pct,
-      moon_illum = excluded.moon_illum
+      moon_illum = excluded.moon_illum, humidity_pct = excluded.humidity_pct,
+      dew_point_f = excluded.dew_point_f, apparent_f = excluded.apparent_f,
+      gust_mph = excluded.gust_mph, rain_in = excluded.rain_in,
+      snowfall_in = excluded.snowfall_in, weather_code = excluded.weather_code,
+      source = excluded.source, quality = excluded.quality,
+      retrieved_at = excluded.retrieved_at
   `).run(locationId, hour, w.tempF ?? null, w.pressureInHg ?? null,
     w.windMph ?? null, w.windDir ?? null, w.precipIn ?? null,
-    w.cloudPct ?? null, w.moonIllum ?? null);
+    w.cloudPct ?? null, w.moonIllum ?? null, w.humidityPct ?? null,
+    w.dewPointF ?? null, w.apparentTempF ?? null, w.gustMph ?? null,
+    w.rainIn ?? null, w.snowfallIn ?? null, w.weatherCode ?? null,
+    source, quality, retrievedAt);
 }
 
 // ---------------------------------------------------------------------------
@@ -1848,6 +2149,50 @@ export const allBucks = db => db.prepare(`
   FROM bucks b LEFT JOIN detections d ON d.buck_id = b.id
   GROUP BY b.id ORDER BY b.name
 `).all();
+
+/**
+ * Bucks to offer for a visit, with a small, explainable prior from the user's
+ * confirmed records. Counts are distinct visits, not detection rows: a burst
+ * of frames is one encounter. Machine claims are excluded by confirmed=1.
+ */
+export function rankedBucksForVisit(db, { cameraId, startedAt, days = 30,
+  timeWindowHours = 2 } = {}) {
+  const bucks = allBucks(db);
+  if (!cameraId || !startedAt) return bucks.map(b => ({
+    ...b, recentVisits: 0, timeVisits: 0,
+  }));
+  const at = new Date(startedAt);
+  if (!Number.isFinite(at.getTime())) return bucks.map(b => ({
+    ...b, recentVisits: 0, timeVisits: 0,
+  }));
+  const since = new Date(at.getTime() - days * 86400000).toISOString();
+  const rows = db.prepare(`
+    SELECT d.buck_id AS buck_id, v.id AS visit_id, p.taken_at
+    FROM detections d
+    JOIN photos p ON p.id = d.photo_id
+    JOIN visits v ON v.id = p.visit_id
+    WHERE d.buck_id IS NOT NULL AND d.confirmed = 1
+      AND v.camera_id = ? AND p.taken_at >= ? AND p.taken_at < ?
+  `).all(cameraId, since, startedAt);
+  const targetHour = at.getUTCHours();
+  const byId = new Map();
+  for (const row of rows) {
+    const h = new Date(row.taken_at).getUTCHours();
+    const delta = Math.min(Math.abs(h - targetHour), 24 - Math.abs(h - targetHour));
+    const count = byId.get(row.buck_id) || { visits: new Set(), times: new Set() };
+    count.visits.add(row.visit_id);
+    if (delta <= timeWindowHours) count.times.add(row.visit_id);
+    byId.set(row.buck_id, count);
+  }
+  return bucks.map(b => {
+    const stats = byId.get(b.id);
+    return { ...b, recentVisits: stats ? stats.visits.size : 0,
+      timeVisits: stats ? stats.times.size : 0 };
+  })
+    .sort((a, b) => b.timeVisits - a.timeVisits
+      || b.recentVisits - a.recentVisits
+      || a.name.localeCompare(b.name));
+}
 
 /**
  * How many CONFIRMED animals a camera has seen lately.

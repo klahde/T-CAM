@@ -79,6 +79,59 @@ export async function fetchArchive(lat, lng, {
   return out;
 }
 
+/**
+ * Fetch a bounded UTC hourly history for photo environmental context.
+ *
+ * Rows the archive has no measurement for are left out, never returned as
+ * blanks: a stored blank would count as an hour observed and never be asked for
+ * again. And nothing after `now` comes back — the archive answers for the rest
+ * of today too, and those hours are its forecast.
+ *
+ * Temperature, wind, gust, pressure and cloud are the value AT the stamped
+ * hour; precipitation, rain and snowfall are the sum over the hour BEFORE it.
+ */
+export async function fetchHistoricalHours(lat, lng, { start, end,
+  now = new Date(), fetchImpl = globalThis.fetch, signal,
+} = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    throw new Error('weather history needs a latitude and longitude');
+  }
+  const from = String(start ?? '').slice(0, 10);
+  const to = String(end ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+    throw new Error('weather history needs a valid start and end date');
+  }
+  const params = new URLSearchParams({
+    latitude: String(lat), longitude: String(lng), start_date: from, end_date: to,
+    hourly: 'temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,rain,snowfall,cloud_cover,weather_code',
+    timezone: 'GMT',
+  });
+  const res = await fetchImpl(`${ENDPOINT()}?${params}`, { signal });
+  if (!res.ok) throw new Error(`weather archive returned HTTP ${res.status}`);
+  const body = await res.json();
+  if (body?.error) throw new Error(`weather archive error: ${body.reason ?? 'unknown'}`);
+  const h = body?.hourly;
+  if (!Array.isArray(h?.time)) throw new Error('weather archive returned no hourly history');
+  const value = (key, i) => h[key]?.[i] ?? null;
+  return h.time.map((time, i) => ({
+    hour: new Date(time.endsWith('Z') ? time : `${time}:00Z`).toISOString().slice(0, 13) + ':00:00Z',
+    tempF: Number.isFinite(value('temperature_2m', i)) ? value('temperature_2m', i) * 9 / 5 + 32 : null,
+    pressureInHg: Number.isFinite(value('pressure_msl', i)) ? value('pressure_msl', i) * 0.0295299830714 : null,
+    windMph: Number.isFinite(value('wind_speed_10m', i)) ? value('wind_speed_10m', i) * 0.621371 : null,
+    windDir: value('wind_direction_10m', i),
+    precipIn: Number.isFinite(value('precipitation', i)) ? value('precipitation', i) / 25.4 : null,
+    cloudPct: value('cloud_cover', i),
+    humidityPct: value('relative_humidity_2m', i),
+    dewPointF: Number.isFinite(value('dew_point_2m', i)) ? value('dew_point_2m', i) * 9 / 5 + 32 : null,
+    apparentTempF: Number.isFinite(value('apparent_temperature', i)) ? value('apparent_temperature', i) * 9 / 5 + 32 : null,
+    gustMph: Number.isFinite(value('wind_gusts_10m', i)) ? value('wind_gusts_10m', i) * 0.621371 : null,
+    rainIn: Number.isFinite(value('rain', i)) ? value('rain', i) / 25.4 : null,
+    snowfallIn: Number.isFinite(value('snowfall', i)) ? value('snowfall', i) / 2.54 : null /* cm, unlike rain */,
+    weatherCode: value('weather_code', i),
+  })).filter(r => Date.parse(r.hour) <= +now
+    && (r.tempF !== null || r.windMph !== null || r.pressureInHg !== null));
+}
+
 const hourOf = iso => Number(iso.slice(11, 13));
 const monthOf = iso => Number(iso.slice(5, 7));
 

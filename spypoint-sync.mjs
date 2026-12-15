@@ -35,13 +35,16 @@ import { fileURLToPath } from 'node:url';
 import { getProvider, credentialsFor } from './providers/index.mjs';
 import spypoint from './providers/spypoint.mjs';
 import { openDb, upsertCamera, upsertPhoto, addDetection, counts, groupVisits,
-  recordCameraDay, allFields, fieldsDueForScan, saveFieldScan } from './db.mjs';
+  recordCameraDay, allFields, fieldsDueForScan, saveFieldScan,
+  weatherGaps, weatherQuality, upsertWeatherHour, refreshPendingPhotoEnvironments,
+} from './db.mjs';
 import { scanField, disagreement } from './cropseason.mjs';
 import { cameraDayRow } from './camera-days.mjs';
 import { shapeLines, blanksFor, blankLines } from './camera-shape.mjs';
 import { updateVisitHeadings } from './travel.mjs';
 import { quotaOf, quotaLine } from './quota.mjs';
 import { cardGapsByCamera, cardGapLine } from './card-gap.mjs';
+import { fetchHistoricalHours } from './wind-history.mjs';
 // The dashboard is its own module now: it is a page, not a sync concern.
 import {
   dashboardHtml, healthOf, fmtLoc, fmtPct, daysSince, STALE_DAYS,
@@ -88,6 +91,48 @@ const warn = (...a) => console.error(...a);
 // thrown error and set the exit code instead, so Node shuts down in its own
 // time. (Seen on Node 24.18.0 / Windows, 2026-08-27.)
 class Fatal extends Error {}
+
+/** A weather service that stops answering must not hang the photo sync. */
+const WEATHER_TIMEOUT_MS = 20000;
+
+/**
+ * Keep the hourly weather record continuous up to now, then bring every photo's
+ * window up to date. Weather failure is deliberately non-fatal: the photo sync
+ * succeeds and whatever is still missing is asked for again next run.
+ */
+export async function syncEnvironmentalHistory(db, { fetchImpl = globalThis.fetch, now = new Date() } = {}) {
+  // First, so photos from before this table existed, and cameras pinned since
+  // the last run, are part of what gets asked for.
+  refreshPendingPhotoEnvironments(db, now);
+  const locations = weatherGaps(db, now);
+  let fetched = 0, failed = 0;
+  for (const loc of locations) {
+    try {
+      for (const span of loc.spans) {
+        const hours = await fetchHistoricalHours(loc.lat, loc.lng, {
+          start: span.start, end: span.end, now, fetchImpl,
+          signal: AbortSignal.timeout(WEATHER_TIMEOUT_MS),
+        });
+        db.exec('BEGIN');
+        try {
+          for (const h of hours) {
+            upsertWeatherHour(db, loc.locationId, h.hour, h, {
+              source: 'open-meteo-archive', quality: weatherQuality(h.hour, now),
+            });
+          }
+          db.exec('COMMIT');
+        } catch (err) { db.exec('ROLLBACK'); throw err; }
+        fetched += hours.length;
+      }
+    } catch (err) {
+      failed++;
+      // By number, never by position: these coordinates are the property.
+      warn(`Weather context: location ${loc.locationId} deferred — ${err.message}`);
+    }
+  }
+  refreshPendingPhotoEnvironments(db, now);
+  return { locations: locations.length, fetched, failed };
+}
 const die = msg => { throw new Fatal(msg); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -546,6 +591,16 @@ async function main() {
       const h = updateVisitHeadings(db);
       log(`Direction: ${h.crossings} of ${h.of} visit(s) crossed the frame`
         + (h.noBearing ? `, ${h.noBearing} at camera(s) with no facing set` : ''));
+
+      try {
+        const weather = await syncEnvironmentalHistory(db);
+        log(`Weather context: ${weather.fetched} hour(s) refreshed for ${weather.locations} location(s)`
+          + (weather.failed ? `; ${weather.failed} location(s) deferred` : ''));
+      } catch (err) {
+        // A malformed provider response or local weather issue must not undo a
+        // successful camera/photo sync. The context rows remain resumable.
+        warn(`Weather context: deferred — ${err.message}`);
+      }
     }
 
     // What the fields are doing this season, from satellite. Only fields whose

@@ -40,6 +40,13 @@ import { summarise, dayOf } from './camera-days.mjs';
 /** The light bands a person can actually hunt, and the one they cannot. */
 export const BANDS = ['dawn', 'day', 'dusk', 'night'];
 
+/** Midday of the solar day an instant belongs to, expressed back in UTC. */
+export function solarMidday(whenMs, lng) {
+  const offset = (typeof lng === 'number' && Number.isFinite(lng) ? (lng / 15) * 3600000 : 0);
+  return Date.parse(
+    new Date(whenMs + offset).toISOString().slice(0, 10) + 'T12:00:00Z') - offset;
+}
+
 /**
  * Which band an instant falls in, against ITS OWN solar day's sun.
  *
@@ -56,11 +63,7 @@ export const BANDS = ['dawn', 'day', 'dusk', 'night'];
  */
 export function bandFor(whenMs, lat, lng) {
   if (!Number.isFinite(whenMs)) return 'unknown';
-  const offset = (typeof lng === 'number' && Number.isFinite(lng) ? (lng / 15) * 3600000 : 0);
-  // Midday of the solar day this instant belongs to, expressed back in UTC.
-  const solarNoon = Date.parse(
-    new Date(whenMs + offset).toISOString().slice(0, 10) + 'T12:00:00Z') - offset;
-  const { sunrise, sunset, polar } = sunTimes(solarNoon, lat, lng);
+  const { sunrise, sunset, polar } = sunTimes(solarMidday(whenMs, lng), lat, lng);
   if (polar || sunrise === null || sunset === null) return 'unknown';
   const w = TWILIGHT_HOURS * 3600000;
   if (whenMs >= sunrise - w && whenMs <= sunrise + w) return 'dawn';

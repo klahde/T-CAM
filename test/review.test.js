@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   openDb, upsertCamera, upsertPhoto, upsertBuck, addDetection, groupVisits, allVisits,
   visitById, photosForVisit, reviewVisit, recentReviewActions, detectionsForVisit, updateDetection,
-  deleteDetection, allBucks, recentDetectionCounts, VISIT_GAP_SECONDS,
+  deleteDetection, allBucks, rankedBucksForVisit, recentDetectionCounts, VISIT_GAP_SECONDS,
   SPECIES, VENDOR_SPECIES, speciesFromVendorWord,
 } from '../db.mjs';
 import { reviewHtml } from '../review-page.mjs';
@@ -165,6 +165,38 @@ test('bucks carry how often they have been seen', () => {
   const [b] = allBucks(db);
   assert.equal(b.name, 'Split G2');
   assert.equal(b.sightings, 1);
+  db.close();
+});
+
+test('buck choices rank confirmed visits by camera and time, not burst frames', () => {
+  const db = seeded({ pattern: [0, 3, 45, 48, 4 * 3600] });
+  groupVisits(db);
+  const visits = allVisits(db);
+  const buckA = upsertBuck(db, 'Alpha');
+  const buckZ = upsertBuck(db, 'Zulu');
+  const close = visits.find(v => v.photo_count === 4);
+  const far = visits.find(v => v.photo_count === 1);
+  addDetection(db, { photoId: photosForVisit(db, close.id)[0].id, species: 'deer', buckId: buckA.id, source: 'manual', confirmed: true });
+  addDetection(db, { photoId: photosForVisit(db, far.id)[0].id, species: 'deer', buckId: buckZ.id, source: 'manual', confirmed: true });
+  const ranked = rankedBucksForVisit(db, { cameraId: 'spypoint:cam1',
+    startedAt: new Date(new Date(close.started_at).getTime() + 3600000).toISOString() });
+  assert.deepEqual(ranked.map(b => b.name), ['Alpha', 'Zulu']);
+  assert.equal(ranked[0].recentVisits, 1);
+  assert.equal(ranked[0].timeVisits, 1);
+  assert.equal(ranked[1].recentVisits, 0, 'a later visit is not history for the current review');
+  db.close();
+});
+
+test('buck ranking ignores AI guesses, old visits, other cameras, and keeps fallback alphabetical', () => {
+  const db = seeded();
+  groupVisits(db);
+  const a = upsertBuck(db, 'Alpha');
+  const z = upsertBuck(db, 'Zulu');
+  const photo = photosForVisit(db, allVisits(db)[0].id)[0];
+  addDetection(db, { photoId: photo.id, species: 'deer', buckId: a.id, source: 'camera-ai', confirmed: false });
+  const ranked = rankedBucksForVisit(db, { cameraId: 'spypoint:cam1', startedAt: '2027-01-01T12:00:00Z' });
+  assert.deepEqual(ranked.map(b => b.name), ['Alpha', 'Zulu']);
+  assert.equal(ranked[0].recentVisits, 0);
   db.close();
 });
 

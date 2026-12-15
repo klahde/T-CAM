@@ -219,6 +219,11 @@ photos that exist means every hour in the dataset contains a deer, so nothing ca
 be learned about the hours that don't. The quiet hours are the control group;
 without them, any "pattern" is an artefact.
 
+**Changed 2026-12-15: sun and moon are calculated, not stored.** They are
+arithmetic on a time and a place (`sky.mjs`), so keeping them on a weather row
+would label a calculation as an observation and lose it whenever the weather was
+missing. The `moon_illum` column stays, unused.
+
 ## 8. Bucks are global; cameras belong to properties
 
 Bucks are top-level records. Cameras belong to a property ("Home 40", a friend's

@@ -163,6 +163,62 @@ let frame = 0;         // which photo of it
 let bucks = D.bucks || [];
 let busy = false;
 
+async function rankBucksForVisit(v) {
+  if (!v) return;
+  try {
+    bucks = await api('GET', '/api/bucks?camera=' + encodeURIComponent(v.camera_id)
+      + '&at=' + encodeURIComponent(v.started_at));
+  } catch { /* the order is a convenience; losing it must not stop a review */ }
+}
+
+/** "20 min before sunset", from a signed count of minutes after it. */
+function fromEvent(min, name) {
+  const n = Math.abs(min);
+  const span = n < 60 ? n + ' min' : Math.floor(n / 60) + ' h ' + (n % 60) + ' min';
+  return span + (min < 0 ? ' before ' : ' after ') + name;
+}
+
+/** The weather in one line, or a plain reason there is none. */
+function weatherLine(c) {
+  if (c.status === 'no-location') return 'No weather: this camera has no place on the map yet.';
+  const w = c.conditions;
+  if (!w) return 'No weather recorded for this hour yet. The next sync asks for it.';
+  const bits = [];
+  if (w.tempF !== null) bits.push(Math.round(w.tempF) + '\\u00b0F');
+  if (w.windMph !== null) {
+    const from = w.windDir === null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(w.windDir / 45) % 8] + ' ';
+    bits.push('wind ' + from + Math.round(w.windMph) + ' mph');
+  }
+  if (w.pressureInHg !== null) {
+    const d = c.trends.pressureInHg[3];
+    bits.push(w.pressureInHg.toFixed(2) + ' in'
+      + (d === null ? '' : d >= 0.02 ? ' rising' : d <= -0.02 ? ' falling' : ' steady'));
+  }
+  if (w.precipIn > 0) bits.push(w.precipIn.toFixed(2) + ' in precip');
+  return bits.join(', ');
+}
+
+/** Sun and moon in one line. Worked out, so it is there even without weather. */
+function skyLine(sky) {
+  const bits = [];
+  const s = sky.sun;
+  if (s && s.minutesAfterSunrise !== null) {
+    bits.push(Math.abs(s.minutesAfterSunrise) <= Math.abs(s.minutesAfterSunset)
+      ? fromEvent(s.minutesAfterSunrise, 'sunrise') : fromEvent(s.minutesAfterSunset, 'sunset'));
+  }
+  bits.push(sky.moon.phase + ' moon' + (sky.moon.phase === 'new' ? '' : ', ' + Math.round(sky.moon.illuminated * 100) + '% lit')
+    + (sky.moon.up === undefined ? '' : sky.moon.up ? ', up' : ', down'));
+  return bits.join(' \\u00b7 ');
+}
+
+/** Whether the day after is in, in words rather than a status code. */
+function windowLine(c) {
+  if (c.status === 'no-location') return '';
+  if (c.status === 'complete') return 'Weather held for the day before and the day after.';
+  return c.observedHours + ' of ' + c.expectedHours + ' hours held for the day either side'
+    + (c.afterPending ? '; the day after is still coming in.' : '.');
+}
+
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -196,6 +252,9 @@ async function loadQueue() {
   const history = await api('GET', '/api/recently-reviewed?limit=50');
   recentlyReviewed = history.visits || [];
   visit = queue[0] || null;
+  if (visit) {
+    await rankBucksForVisit(visit);
+  }
   frame = 0;
   render();
   ensureHashes(visit);
@@ -311,6 +370,15 @@ function render() {
     visit.photo_count + ' frame' + (visit.photo_count === 1 ? '' : 's')
     + (visit.spanSeconds ? ' over ' + visit.spanSeconds + 's' : '')
     + ' \\u2014 one visit, tagged once'));
+  if (visit.context) {
+    const cx = el('div');
+    cx.id = 'conditions';
+    cx.appendChild(el('div', 'sub', weatherLine(visit.context)));
+    cx.appendChild(el('div', 'sub', skyLine(visit.context.sky)));
+    const held = windowLine(visit.context);
+    if (held) cx.title = held;
+    head.appendChild(cx);
+  }
   side.appendChild(head);
 
   const tagCard = el('div', 'card');
@@ -415,6 +483,7 @@ function render() {
   // Naming a buck is what makes a deer THIS deer across cameras and seasons.
   const buckWrap = el('div');
   buckWrap.appendChild(el('label', null, 'Tag the last deer as a known buck'));
+  buckWrap.appendChild(el('div', 'sub', 'Ranked by confirmed visits on this camera in the last 30 days; the closer time-of-day matches, the higher the buck appears.'));
   const sel = document.createElement('select');
   sel.id = 'buckSel';
   const none = document.createElement('option');
@@ -423,7 +492,10 @@ function render() {
   for (const b of bucks) {
     const o = document.createElement('option');
     o.value = String(b.id);
-    o.textContent = b.name + (b.sightings ? ' (' + b.sightings + ')' : '');
+    const counts = b.recentVisits
+      ? b.timeVisits + ' same-time / ' + b.recentVisits + ' recent visit' + (b.recentVisits === 1 ? '' : 's')
+      : 'no matching history';
+    o.textContent = b.name + ' (' + counts + ')';
     sel.appendChild(o);
   }
   const add = document.createElement('option');
@@ -624,6 +696,7 @@ async function finish(hadSomething) {
     visit = queue[0] || null;
     frame = 0;
     if (!visit && D.remaining > 0) return loadQueue();
+    await rankBucksForVisit(visit);
     render();
     ensureHashes(visit);
     toast(hadSomething ? 'Marked reviewed' : 'Marked reviewed \\u2014 nothing there');

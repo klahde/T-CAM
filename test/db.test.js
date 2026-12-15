@@ -6,7 +6,9 @@ import path from 'node:path';
 import {
   openDb, migrate, schemaVersion, hourKey, locationKey, upsertProperty,
   upsertCamera, upsertPhoto, addDetection, upsertBuck, upsertWeatherHour,
-  weatherLocationFor, allCameras, detectionsWithWeather, counts, distanceM,
+  weatherLocationFor, cameraLocationHistory, cameraLocationAt, setCameraPlacement,
+  refreshPhotoEnvironment, photoEnvironment, refreshPendingPhotoEnvironments,
+  allCameras, detectionsWithWeather, counts, distanceM,
 } from '../db.mjs';
 import { PROVIDERS } from '../providers/index.mjs';
 import { FLEX_M, LEGACY_SHAPE } from '../fixtures/cameras.js';
@@ -157,6 +159,72 @@ test('re-syncing updates provider fields but keeps what a person set', () => {
   assert.equal(second.property_id, prop.id, 'the human assignment survives a re-sync');
   assert.equal(second.first_seen_at, first.first_seen_at, 'first seen is not reset');
   assert.equal(counts(db).cameras, 1, 'still one camera, not a duplicate');
+});
+
+test('camera location history preserves effective positions without rewriting old photos', () => {
+  const db = fresh();
+  const cam = upsertCamera(db, norm(FLEX_M), { provider: 'spypoint' });
+  const first = upsertPhoto(db, {
+    provider: 'spypoint', cameraId: 'aaaaaaaaaaaaaaaaaaaaaaaa', nativeId: 'old',
+    takenAt: '2025-11-05T07:00:00.000Z',
+  });
+  assert.equal(first.location_source, 'provider-gps');
+  assert.equal(first.location_lat, 44.123456);
+
+  setCameraPlacement(db, cam.id, { lat: 44.124, lng: -90.655 });
+  const second = upsertPhoto(db, {
+    provider: 'spypoint', cameraId: 'aaaaaaaaaaaaaaaaaaaaaaaa', nativeId: 'new',
+    takenAt: '2025-11-06T07:00:00.000Z',
+  });
+  assert.equal(second.location_source, 'manual');
+  assert.equal(second.location_lat, 44.124);
+  assert.equal(second.location_lng, -90.655);
+
+  const history = cameraLocationHistory(db, cam.id);
+  assert.equal(history.length, 2);
+  assert.deepEqual(history.map(r => r.source), ['provider-gps', 'manual']);
+  assert.equal(cameraLocationAt(db, cam.id, history[0].effective_at).source, 'provider-gps');
+  assert.equal(cameraLocationAt(db, cam.id, history[1].effective_at).source, 'manual');
+  assert.equal(db.prepare('SELECT location_lat FROM photos WHERE id = ?').get(first.id).location_lat,
+    44.123456, 'a later pin change does not rewrite the earlier photo');
+});
+
+test('photos with no known camera position keep location unknown', () => {
+  const db = fresh();
+  const cam = upsertCamera(db, norm({ config: { name: 'No GPS' } }), { provider: 'spypoint' });
+  const photo = upsertPhoto(db, {
+    provider: 'spypoint', cameraId: cam.native_id, nativeId: 'unknown-place',
+    takenAt: '2025-11-05T07:00:00.000Z',
+  });
+  assert.equal(photo.location_lat, null);
+  assert.equal(photo.location_lng, null);
+  assert.equal(photo.location_source, 'unknown');
+});
+
+test('photo environmental context tracks shared hours and a pending after-window', () => {
+  const db = fresh();
+  const cam = upsertCamera(db, norm(FLEX_M), { provider: 'spypoint' });
+  const photo = upsertPhoto(db, {
+    provider: 'spypoint', cameraId: cam.native_id, nativeId: 'context-photo',
+    takenAt: '2025-11-05T07:42:19.000Z',
+  });
+  const loc = db.prepare('SELECT id FROM weather_locations WHERE id = ?').get(cam.weather_location_id);
+  for (let i = -24; i <= 24; i++) {
+    const hour = hourKey(new Date(Date.parse('2025-11-05T07:00:00Z') + i * 3600000).toISOString());
+    upsertWeatherHour(db, loc.id, hour, { tempF: 30, pressureInHg: 30, windMph: 5, windDir: 180 });
+  }
+  const pending = refreshPhotoEnvironment(db, photo.id, new Date('2025-11-05T20:00:00Z'));
+  assert.equal(pending.expected_hours, 49);
+  assert.equal(pending.observed_hours, 38);
+  assert.equal(pending.after_pending, 1);
+  assert.equal(pending.status, 'pending');
+
+  const complete = photoEnvironment(db, photo.id, { now: new Date('2025-11-07T12:00:00Z') });
+  assert.equal(complete.observed_hours, 49);
+  assert.equal(complete.missing_hours, 0);
+  assert.equal(complete.after_pending, 0);
+  assert.equal(complete.status, 'complete');
+  assert.equal(refreshPendingPhotoEnvironments(db, new Date('2025-11-08T12:00:00Z')).length, 0);
 });
 
 test('a camera with no coordinates stores NULL, not zero', () => {

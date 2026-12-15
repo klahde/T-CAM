@@ -32,8 +32,8 @@ import {
   allMarkers, createMarker, updateMarker, deleteMarker, MARKER_KINDS, MARKER_LABELS,
   groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions, recentlyReviewedVisits,
   detectionsForVisit, addDetection, updateDetection, deleteDetection, checkDetection,
-  setCameraView, setCameraPlacement, cameraPoint, cameraDays,
-  allBucks, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
+  setCameraView, setCameraPlacement, cameraPoint, cameraDays, cameraLocationHistory,
+  allBucks, rankedBucksForVisit, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
   upsertProperty, allProperties, assignPropertyMembers, setPhotoPhash, emptyBaseline,
   saveWindClimatology, windClimatology,
   allRoutes, routesForStand, createRoute, updateRoute, deleteRoute, routeById,
@@ -44,6 +44,7 @@ import {
   fieldScan, allFieldScans, saveFieldScan,
   saveForecast, cachedForecast, distanceM,
 } from './db.mjs';
+import { photoContext } from './photo-context.mjs';
 import { cardGapsByCamera } from './card-gap.mjs';
 import { fetchForecast, shapeForecast, FORECAST_TTL_MINUTES } from './forecast.mjs';
 import {
@@ -206,6 +207,9 @@ export function photoForClient(p) {
       ? `/photos/${encodeURI(p.file_path.split(path.sep).join('/'))}` : null,
     url: p.url ?? null,
     downloaded: !!p.downloaded_at,
+    location: Number.isFinite(p.location_lat) && Number.isFinite(p.location_lng)
+      ? { lat: p.location_lat, lng: p.location_lng, source: p.location_source, at: p.location_at }
+      : null,
     // Whether a fingerprint exists — so the review page hashes each frame
     // exactly once, instead of re-posting every time it is looked at.
     hashed: isHash(p.phash),
@@ -776,6 +780,15 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/cameras') {
         return sendJson(res, 200, allCameras(db).map(cameraFromRow));
       }
+
+      const cameraHistoryMatch = url.pathname.match(/^\/api\/cameras\/(.+)\/location-history$/);
+      if (cameraHistoryMatch && req.method === 'GET') {
+        const id = decodeURIComponent(cameraHistoryMatch[1]);
+        if (!allCameras(db).some(c => c.id === id)) {
+          return sendJson(res, 404, { error: `no camera ${id}` });
+        }
+        return sendJson(res, 200, cameraLocationHistory(db, id));
+      }
       // How often this camera photographs a deer in one light band.
       //
       // Everything this returns is about THIS CAMERA. It is not a probability
@@ -1093,6 +1106,8 @@ export function createServer({ out = OPT.out } = {}) {
           return {
             ...v,
             photos: rows.map(photoForClient),
+            // One reading for the visit, not one per frame: a burst is one event.
+            context: rows.length ? photoContext(db, rows[0].id) : null,
             detections: detectionsForVisit(db, v.id).map(detectionForClient),
             wind: visitWind(db, v.camera_id, rows),
           };
@@ -1114,6 +1129,7 @@ export function createServer({ out = OPT.out } = {}) {
         return sendJson(res, 200, {
           ...v,
           photos: vRows.map(photoForClient),
+          context: vRows.length ? photoContext(db, vRows[0].id) : null,
           detections: detectionsForVisit(db, v.id).map(detectionForClient),
           wind: visitWind(db, v.camera_id, vRows),
         });
@@ -1122,6 +1138,20 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/recently-reviewed') {
         const limit = Number(url.searchParams.get('limit')) || 50;
         return sendJson(res, 200, { visits: recentlyReviewedVisits(db, limit) });
+      }
+
+      const environmentMatch = url.pathname.match(/^\/api\/photos\/(.+)\/environment$/);
+      if (environmentMatch && req.method === 'GET') {
+        const id = decodeURIComponent(environmentMatch[1]);
+        const environment = photoContext(db, id, { series: true });
+        if (!environment) return sendJson(res, 404, { error: `no environmental context for photo ${id}` });
+        return sendJson(res, 200, environment);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/bucks' && url.searchParams.has('camera') && url.searchParams.has('at')) {
+        return sendJson(res, 200, rankedBucksForVisit(db, {
+          cameraId: url.searchParams.get('camera'), startedAt: url.searchParams.get('at'),
+        }));
       }
 
       if (req.method === 'GET' && url.pathname === '/api/review-audit') {
