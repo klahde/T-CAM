@@ -194,7 +194,7 @@ function main() {
 
   try {
     const rowFor = db.prepare(
-      'SELECT lat, lng, gps_fix, placed_lat, placed_lng, updated_at FROM cameras WHERE id = ?');
+      'SELECT lat, lng, gps_fix, placed_lat, placed_lng, placed_at, updated_at FROM cameras WHERE id = ?');
     const RULE = '='.repeat(64);
     console.log(`raw file written ${mtime.toISOString()} `
       + `(${Math.round((Date.now() - mtime) / 36e5)}h ago)\n`);
@@ -280,6 +280,7 @@ function main() {
         say('NOTE: this camera\u2019s pin has been CORRECTED BY HAND'
           + (moved === null ? '' : ` (${yd(moved)} yd from the fix below)`) + '.');
         say('  The map draws that correction, not the fix this report compares.');
+        say(`  Override timestamp: ${row.placed_at ?? 'not recorded'}.`);
         say('  Everything below is still about the GPS columns, which are kept');
         say('  untouched so the two can be told apart. "Use the GPS fix" on the');
         say('  camera card puts the pin back.');
