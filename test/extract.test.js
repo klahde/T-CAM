@@ -5,6 +5,28 @@ import {
 } from '../spypoint-sync.mjs';
 import { FLEX_M, LEGACY_SHAPE, PHOTO } from '../fixtures/cameras.js';
 
+test('newer camera GPS lastFix degree fields are normalized', () => {
+  const r = cameraSummary({
+    id: 'new-model',
+    config: { name: 'Oak Flat' },
+    gps: { lastFix: { latDeg: 44.126, lonDeg: -90.658, dateTime: '2026-08-20T12:00:00.000Z' } },
+    status: {},
+  });
+  assert.equal(r.lat, 44.126);
+  assert.equal(r.lng, -90.658);
+  assert.equal(r.gpsFix, '2026-08-20T12:00:00.000Z');
+});
+
+test('out-of-range alternate GPS values are rejected', () => {
+  const r = cameraSummary({
+    id: 'bad-gps',
+    gps: { lastFix: { latDeg: 144.126, lonDeg: -90.658 } },
+    status: {},
+  });
+  assert.equal(r.lat, null);
+  assert.equal(r.lng, null);
+});
+
 test('location comes out as [longitude, latitude], not transposed', () => {
   const r = cameraSummary(FLEX_M);
   // SpyPoint sends a GeoJSON Point, whose array is [lng, lat]. Reading it the
