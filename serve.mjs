@@ -1133,7 +1133,7 @@ export function createServer({ out = OPT.out } = {}) {
           const updated = reviewVisit(db, id, { reviewed, notes: b.notes });
           logReviewAction(db, id, {
             reviewed,
-            source: req.headers.referer || url.pathname,
+            source: url.pathname,
             userAgent: req.headers['user-agent'] || null,
           });
           return sendJson(res, 200, updated);
