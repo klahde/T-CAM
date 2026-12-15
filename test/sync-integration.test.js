@@ -373,12 +373,12 @@ test('a sync names the fields a new model sent that it could not read', async t 
   // commentary, and --quiet must not be able to hide it.
   const { stderr } = await sync(port, tmp(), ['--quiet']);
 
-  assert.match(stderr, /Oak Flat: 5 field\(s\) this camera DID send were not read/,
+  assert.match(stderr, /Oak Flat: 4 field\(s\) this camera DID send were not read/,
     'the camera is NAMED — stderr is often read on its own');
   assert.match(stderr, /battery \(battery\) — read nothing, but the document mentions:/);
   assert.match(stderr, /power\.remainingPct = 64/, 'the unread key, named by path');
-  assert.match(stderr, /position \(lat and lng\)/);
-  assert.match(stderr, /gps\.lastFix\.latDeg/);
+  assert.doesNotMatch(stderr, /position \(lat and lng\)/, 'the newer GPS fields are now read');
+  assert.doesNotMatch(stderr, /gps\.lastFix\.latDeg/);
 
   // The cameras that DO read correctly say nothing. A warning printed on every
   // run for every camera is one nobody reads.
