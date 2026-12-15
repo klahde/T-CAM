@@ -1,7 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rutPhase, moonPhase, scoreSit, compass, inHg, rate, RUT_CALENDAR }
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { rutPhase, moonPhase, scoreSit, compass, inHg, rate, RUT_CALENDAR, loadCameras }
   from '../hunt-planner.mjs';
+import { openDb, upsertCamera, setCameraPlacement } from '../db.mjs';
+
+test('the plan is for where the pins are, not only where a camera has GPS', async () => {
+  // It read SpyPoint's own file and nothing else, so six hand-placed cameras
+  // were "no usable coordinates" and the launcher carried on without a plan.
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'trailcam-plan-'));
+  fs.writeFileSync(path.join(out, 'cameras.raw.json'), '[]');
+  await assert.rejects(loadCameras({ out, lat: null, lng: null }), /Find on Map/);
+  const db = openDb(out);
+  const cam = upsertCamera(db, { id: 'a', name: 'Ridge', lat: null, lng: null }, { provider: 'spypoint' });
+  setCameraPlacement(db, cam.id, { lat: 44.12, lng: -90.65 });
+  db.close();
+  const [c, ...rest] = await loadCameras({ out, lat: null, lng: null });
+  assert.deepEqual([c.name, c.lat, c.lng, rest.length], ['Ridge', 44.12, -90.65, 0]);
+});
 
 const on = (m, d) => new Date(2026, m - 1, d, 12, 0, 0);
 

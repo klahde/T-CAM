@@ -26,6 +26,7 @@
  */
 
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,8 @@ import { fileURLToPath } from 'node:url';
 // pulling in its helpers here never touches the network or asks for credentials.
 import { cameraSummary, PLAN_FILE } from './spypoint-sync.mjs';
 import { dashboardHtml } from './dashboard-page.mjs';
+import { openDb, DB_FILE } from './db.mjs';
+import { camerasFor } from './patterns.mjs';
 import {
   rutPhase, moonPhase, scoreSit, seasonalNormalF, inHg, rate,
   RUT_CALENDAR, RATINGS, OFF_SEASON_CAP, TIERS, evidenceOf, sitAdvice,
@@ -110,11 +113,20 @@ function windowHours(hourly, start, end) {
   return out;
 }
 
-async function loadCameras() {
-  if (OPT.lat !== null && OPT.lng !== null) {
-    return [{ name: 'given location', lat: Number(OPT.lat), lng: Number(OPT.lng) }];
+export async function loadCameras({ out, lat, lng } = OPT) {
+  if (lat !== null && lng !== null) {
+    return [{ name: 'given location', lat: Number(lat), lng: Number(lng) }];
   }
-  const file = path.join(OPT.out, 'cameras.raw.json');
+  // The store first: it knows a pin placed by hand, which SpyPoint's own file
+  // never will, and a correction there beats the camera's GPS everywhere else.
+  if (existsSync(path.join(out, DB_FILE))) {
+    const db = openDb(out);
+    try {
+      const pinned = camerasFor(db);
+      if (pinned.length) return pinned;
+    } finally { db.close(); }
+  }
+  const file = path.join(out, 'cameras.raw.json');
   let raw;
   try {
     raw = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -125,7 +137,10 @@ async function loadCameras() {
       + '  Or plan for one spot without it:  node hunt-planner.mjs --lat 44.1 --lng -90.6');
   }
   const rows = raw.map(cameraSummary).filter(r => r.lat !== null && r.lng !== null);
-  if (!rows.length) throw new Error('camera data has no usable coordinates');
+  if (!rows.length) {
+    throw new Error('no camera has a position yet\n'
+      + '  Open TrailCam, then Camp report > Find on Map on a camera, and click where it is.');
+  }
   return rows;
 }
 
