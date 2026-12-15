@@ -224,6 +224,10 @@ async function main() {
       console.log(`\n=== GPS fields — ${row.name} ===`);
       console.log(`  normalized: ${Number.isFinite(row.lat) && Number.isFinite(row.lng)
         ? 'position found' : 'NO POSITION'}; fix: ${row.gpsFix ?? 'none'}`);
+      // config.gps is an enable/disable setting, not a location. Show its
+      // boolean value explicitly rather than hiding it under GPS redaction.
+      console.log(`  GPS setting: ${typeof cam?.config?.gps === 'boolean'
+        ? String(cam.config.gps) : 'not reported'}`);
       if (gps.length) for (const line of gps) console.log(`  ${line}`);
       else console.log('  no GPS/location-like fields in this camera document');
     }
@@ -241,7 +245,18 @@ async function main() {
       for (const k of ['countPhotos', 'count', 'total', 'totalPhotos']) {
         if (page?.[k] !== undefined) console.log(`  ${k}: ${JSON.stringify(page[k])}`);
       }
-      if (photos.length) { dumpPaths(`photo fields (${label})`, photos[0]); break; }
+      if (photos.length) {
+        // GPS can be attached to an individual image even when the camera
+        // document has no fix. Inspect a few photos from every camera instead
+        // of stopping at the first non-empty camera's first photo.
+        for (const [i, photo] of photos.slice(0, 3).entries()) {
+          const photoGps = shapeLines(photo).filter(line =>
+            /lat|lon|lng|coord|geohash|position|gps/i.test(line.split(' = ', 1)[0]));
+          console.log(`\n=== photo GPS fields (${label}, sample ${i + 1}) ===`);
+          if (photoGps.length) for (const line of photoGps) console.log(`  ${line}`);
+          else console.log('  no GPS/location-like fields in this photo');
+        }
+      }
     }
     if (OPT.raw) {
       console.log('\n  --raw: these are the REAL values, GPS coordinates included.');
