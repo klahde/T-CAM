@@ -127,6 +127,13 @@ function main() {
   const OUT = path.resolve(val('--out', process.env.SPYPOINT_OUT || './spypoint-data'));
   const WANT = val('--camera', null);
   const want = WANT?.toLowerCase() ?? null;
+  // Camera GPS is private property-location data. Hide exact coordinates,
+  // DMS strings and geohashes unless the owner explicitly opts in.
+  const showCoordinates = argv.includes('--show-coordinates');
+  const printReport = lines => console.log(lines.map(line =>
+    showCoordinates || !/(?:lat -?\\d|lng -?\\d|DMS  |hash \")/.test(line)
+      ? line : '  [exact coordinate details hidden; pass --show-coordinates to reveal]'
+  ).join('\\n') + '\\n');
 
   const rawFile = path.join(OUT, 'cameras.raw.json');
   let raw, mtime;
