@@ -124,7 +124,7 @@ export function updateBuck(db, id, { name, notes } = {}) {
   if (!buck) return null;
   const next = name === undefined ? buck.name : String(name ?? '').trim();
   if (!next) throw new Error('a buck needs a name');
-  if (db.prepare('SELECT 1 FROM bucks WHERE name = ? AND id <> ?').get(next, id)) {
+  if (db.prepare('SELECT 1 FROM bucks WHERE name = ? COLLATE NOCASE AND id <> ?').get(next, id)) {
     throw new Error(`there is already a buck called ${next}`);
   }
   const text = notes === undefined ? buck.notes : String(notes ?? '').trim() || null;

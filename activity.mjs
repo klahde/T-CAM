@@ -23,9 +23,52 @@ import { camerasFor, watchedHours, weatherByHour, sightings, whileWatched, rateO
 import { dayOf, solarOffsetMs } from './camera-days.mjs';
 import { bandFor } from './estimate.mjs';
 import { MIN_HOURS } from './evidence.mjs';
+import { moonPhase } from './movement-model.mjs';
+import { moonPosition, MOON_HORIZON } from './sky.mjs';
 
 /** The time chunks offered, [from, to) in sun time. Any other pair works too. */
 export const CHUNKS = [[0, 4], [4, 7], [7, 10], [10, 14], [14, 17], [17, 20], [20, 24]];
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_NAMES = { Sun: 'Sundays', Mon: 'Mondays', Tue: 'Tuesdays', Wed: 'Wednesdays',
+  Thu: 'Thursdays', Fri: 'Fridays', Sat: 'Saturdays' };
+
+/**
+ * What the map can be narrowed by, one choice from each. The first four are the
+ * statistics board's. The rest are only here: they are arithmetic on a time and
+ * a place, so unlike the weather they are never unknown.
+ *
+ * Each moon phase is the quarter of the month centred on it. `any` is a choice
+ * that covers several others.
+ */
+export const CONDITIONS = [...AXES,
+  { key: 'moon', label: 'Moon phase', tier: 'D',
+    buckets: [{ key: 'new', label: 'around new moon' }, { key: 'first', label: 'around first quarter' },
+      { key: 'full', label: 'around full moon' }, { key: 'last', label: 'around last quarter' }],
+    of: h => ['new', 'first', 'full', 'last'][Math.round(moonPhase(new Date(h.ms)).frac * 4) % 4] },
+  { key: 'moonup', label: 'Moon in the sky', tier: 'D',
+    buckets: [{ key: 'up', label: 'moon up' }, { key: 'down', label: 'moon down' }],
+    of: (h, cam) => (moonPosition(h.ms, cam.lat, cam.lng).altitude > MOON_HORIZON ? 'up' : 'down') },
+  { key: 'weekday', label: 'Day of the week', tier: 'A',
+    buckets: [{ key: 'weekend', label: 'weekends', any: ['Sat', 'Sun'] },
+      { key: 'workweek', label: 'Monday to Friday', any: WEEKDAYS.slice(1, 6) },
+      ...[...WEEKDAYS.slice(1), 'Sun'].map(k => ({ key: k, label: DAY_NAMES[k] }))],
+    of: h => WEEKDAYS[new Date(h.day + 'T00:00:00Z').getUTCDay()] },
+];
+
+/** ['wind:NW', 'moon:full'] → the axes and choices, or a refusal. */
+function conditionsFor(asked) {
+  const seen = new Set();
+  return asked.map(c => {
+    const [key, bucket] = String(c).split(':');
+    const axis = CONDITIONS.find(a => a.key === key);
+    const choice = axis?.buckets.find(b => b.key === bucket);
+    if (!choice) throw new Error('unknown condition');
+    if (seen.has(key)) throw new Error('one choice of ' + axis.label.toLowerCase() + ' at a time');
+    seen.add(key);
+    return { of: axis.of, wants: choice.any ?? [choice.key] };
+  });
+}
 
 export const RANGES = ['all', '7', '30', 'season', 'last-season', 'custom'];
 
@@ -67,14 +110,13 @@ export const inHours = (hour, [from, to]) =>
  * who      'deer' | 'named' | 'vendor-buck' | 'vendor-doe' | a buck's id
  * source   'yours' | 'camera'
  * hours    [from, to) in sun time, or null
- * axis     one of patterns.mjs AXES, with `bucket`, or null
+ * conditions  'axis:choice' strings from CONDITIONS, all of which must hold
  */
 export function activity(db, { who = 'deer', source = 'yours', range = 'all', from = null,
-  to = null, hours = null, axis = null, bucket = null, minHours = MIN_HOURS,
+  to = null, hours = null, conditions = [], minHours = MIN_HOURS,
   now = Date.now() } = {}) {
   if (!SOURCES.some(s => s.key === source)) throw new Error('unknown source: ' + source);
-  const ax = axis === null ? null : AXES.find(a => a.key === axis);
-  if (axis !== null && !ax?.buckets.some(b => b.key === bucket)) throw new Error('unknown condition');
+  const conds = conditionsFor(conditions);
   if (hours !== null && !(hours.length === 2 && hours.every(Number.isInteger)
     && hours[0] >= 0 && hours[0] < 24 && hours[1] > 0 && hours[1] <= 24 && hours[0] !== hours[1])) {
     throw new Error('hours run from 0 to 24');
@@ -95,7 +137,7 @@ export function activity(db, { who = 'deer', source = 'yours', range = 'all', fr
     }
   }
   const seen = sightings(db, query);
-  // Visits a weather filter could not judge. Said out loud, because "no visits
+  // Visits a weather filter could not judge, and no other filter ruled out. Said out loud, because "no visits
   // on a north-west wind" and "nobody recorded the wind" look alike on a map.
   let unknownWeather = 0;
 
@@ -106,18 +148,23 @@ export function activity(db, { who = 'deer', source = 'yours', range = 'all', fr
     const off = solarOffsetMs(cam.lng);
 
     const live = watchedHours(db, cam, now).filter(h => inSpan(h.day));
-    const watched = live.filter(h => inDay(h.localHour) && (!ax || ax.of(h) === bucket));
+    const watched = live.filter(h => inDay(h.localHour)
+      && conds.every(c => c.wants.includes(c.of(h, cam))));
 
-    const wx = ax ? weatherByHour(db, cam.weatherLocationId) : null;
+    const wx = conds.length ? weatherByHour(db, cam.weatherLocationId) : null;
     const matching = seen.filter(s => {
-      if (s.cameraId !== cam.id || !inSpan(dayOf(new Date(s.ms).toISOString(), cam.lng))) return false;
+      if (s.cameraId !== cam.id) return false;
+      const day = dayOf(new Date(s.ms).toISOString(), cam.lng);
+      if (!inSpan(day)) return false;
       if (!inDay(new Date(s.ms + off).getUTCHours())) return false;
-      if (!ax) return true;
+      if (!conds.length) return true;
       const w = wx.get(new Date(s.ms).toISOString().slice(0, 13));
-      const is = ax.of({ band: bandFor(s.ms, cam.lat, cam.lng), windFrom: w ? octantOf(w.wind_dir) : null,
-        tempF: w?.temp_f ?? null, pressure: w?.pressure_inhg ?? null });
-      if (is === null) unknownWeather++;
-      return is === bucket;
+      const then = { ms: s.ms, day, band: bandFor(s.ms, cam.lat, cam.lng), windFrom: w ? octantOf(w.wind_dir) : null,
+        tempF: w?.temp_f ?? null, pressure: w?.pressure_inhg ?? null };
+      const is = conds.map(c => [c, c.of(then, cam)]);
+      if (is.some(([c, v]) => v !== null && !c.wants.includes(v))) return false;
+      if (is.some(([, v]) => v === null)) { unknownWeather++; return false; }
+      return true;
     });
     const counted = whileWatched(live, matching, cam.lng);
 

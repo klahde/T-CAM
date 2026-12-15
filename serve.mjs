@@ -1044,11 +1044,10 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/activity') {
         const q = k => url.searchParams.get(k) || null;
         try {
-          const cond = q('cond')?.split(':') ?? [];
           return sendJson(res, 200, activity(db, {
             who: q('who') ?? 'deer', source: q('source') ?? 'yours', range: q('range') ?? 'all',
             from: q('from'), to: q('to'), hours: q('hours')?.split('-').map(Number) ?? null,
-            axis: cond[0] ?? null, bucket: cond[1] ?? null,
+            conditions: url.searchParams.getAll('cond').filter(Boolean),
           }));
         } catch (err) {
           return sendJson(res, 400, { error: err.message });

@@ -104,6 +104,7 @@ test('a rename keeps the history and will not merge two bucks', () => {
   upsertBuck(db, 'Zulu');
   tag(shoot('a', '2025-11-05T12:00:00Z'), a.id);
   assert.throws(() => updateBuck(db, a.id, { name: 'Zulu' }), /already a buck/);
+  assert.throws(() => updateBuck(db, a.id, { name: 'zulu ' }), /already a buck/, 'one letter in capitals is not another deer');
   assert.throws(() => updateBuck(db, a.id, { name: '  ' }), /needs a name/);
   updateBuck(db, a.id, { name: 'Split G2', notes: 'left brow tine' });
   const p = buckProfile(db, a.id);

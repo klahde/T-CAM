@@ -52,7 +52,7 @@ import { CROP_KINDS, CROP_LABELS, COMPASS } from './db.mjs';
 // emitted from the module that measured it rather than retyped as a literal
 // in the page — the same one-definition rule the crop list follows.
 import { MAX_ZOOM as RADAR_MAX_ZOOM } from './radar.mjs';
-import { CHUNKS } from './activity.mjs';
+import { CHUNKS, CONDITIONS } from './activity.mjs';
 
 export const mapStyles = `
   .plabel { position: absolute; transform: translate(-50%, -170%); font-size: 11px;
@@ -255,6 +255,11 @@ export const mapStyles = `
   .heatn { position: absolute; transform: translate(-50%, 11px); white-space: nowrap;
            pointer-events: none; padding: 2px 6px; border-radius: 4px; color: #fff;
            background: rgba(20,22,15,.85); font: 600 11px/1.2 ui-sans-serif, system-ui, sans-serif; }
+  #heatbar #heatMore, #heatbar #heatClear { font: inherit; color: var(--ink); background: none; cursor: pointer;
+                      border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  #heatbar #heatMore.on { border-color: var(--accent); color: var(--accent); }
+  #heatbar #heatClear[hidden] { display: none; }
+  #heatbar #heatConds { flex-basis: 100%; flex-wrap: wrap; }
   #heatbar button.x { border: 0; background: none; color: var(--muted); cursor: pointer;
                       font-size: 15px; line-height: 1; padding: 0 2px; }
   .stand.sel { outline: 3px solid var(--warn); outline-offset: 2px; }
@@ -895,7 +900,9 @@ export const mapMarkup = String.raw`
         <select id="heatH0" aria-label="From hour"></select> to
         <select id="heatH1" aria-label="To hour"></select>
       </span>
-      <select id="heatCond" aria-label="Which conditions"></select>
+      <button id="heatMore" type="button" aria-expanded="false" aria-controls="heatConds">More filters</button>
+      <button id="heatClear" type="button" aria-label="Clear the extra filters" hidden>Clear</button>
+      <span class="grp" id="heatConds" hidden></span>
       <span class="heatmax" id="heatMax" role="status"></span>
     </div>
     <div id="view3d" hidden>
@@ -5652,7 +5659,7 @@ if (D.live) {
 const heatBar = document.getElementById('heatbar');
 const heatSel = id => document.getElementById(id);
 const heatWho = heatSel('heatWho'), heatRange = heatSel('heatRange'), heatHours = heatSel('heatHours'),
-  heatCondSel = heatSel('heatCond'), heatFrom = heatSel('heatFrom'), heatTo = heatSel('heatTo'),
+  heatConds = heatSel('heatConds'), heatMore = heatSel('heatMore'), heatClear = heatSel('heatClear'), heatFrom = heatSel('heatFrom'), heatTo = heatSel('heatTo'),
   heatH0 = heatSel('heatH0'), heatH1 = heatSel('heatH1');
 const heatMaxEl = document.getElementById('heatMax');
 const heatBtn = document.getElementById('heatBtn');
@@ -5707,14 +5714,21 @@ function heatFillControls() {
     fill(sel, add => { for (let h = first; h < first + 24; h++) add(sel, String(h), heatHour(h)); });
     if (!sel.dataset.set) { sel.value = String(start); sel.dataset.set = '1'; }
   }
-  fill(heatCondSel, (add, group) => {
-    add(heatCondSel, '', 'any conditions');
-    for (const a of HEAT.axes) {
-      const g = group(a.label + (a.tier === 'D' ? ' (tier D)' : ''));
-      for (const b of a.buckets) add(g, a.key + ':' + b.key, b.label);
-    }
-  });
 }
+
+// One list per condition, and every one that is set has to hold.
+const heatAxes = ${JSON.stringify(CONDITIONS.map(a => ({ key: a.key, label: a.label, tier: a.tier,
+    buckets: a.buckets.map(b => ({ key: b.key, label: b.label })) })))};
+const heatPicks = heatAxes.map(a => {
+  const s = document.createElement('select');
+  s.id = 'heat-' + a.key;
+  s.setAttribute('aria-label', a.label);
+  s.appendChild(new Option({ light: 'any light', moonup: 'moon up or down', weekday: 'any day' }[a.key]
+    || 'any ' + a.label.toLowerCase(), ''));
+  for (const b of a.buckets) s.appendChild(new Option(a.key === 'wind' ? b.label + ' wind' : b.label, a.key + ':' + b.key));
+  heatConds.appendChild(s);
+  return s;
+});
 
 let heatAsk = 0;        // a slow answer must not replace a newer question's
 
@@ -5730,7 +5744,11 @@ async function heatLoad() {
   }
   const hours = heatHours.value === 'custom' ? heatH0.value + '-' + heatH1.value : heatHours.value;
   if (hours) q.set('hours', hours);
-  if (heatCondSel.value) q.set('cond', heatCondSel.value);
+  const set = heatPicks.filter(s => s.value);
+  for (const s of set) q.append('cond', s.value);
+  heatMore.textContent = 'More filters' + (set.length ? ' (' + set.length + ' on)' : '');
+  heatMore.classList.toggle('on', set.length > 0);
+  heatClear.hidden = !set.length;
   let answer = null, why = null;
   try {
     const res = await fetch('/api/activity?' + q);
@@ -5803,6 +5821,14 @@ function heatHalo(cameraId, x, y) {
   return d;
 }
 
+/** Said when a filter is one no collar study has ever backed. */
+function heatFolklore() {
+  const on = heatAxes.filter((a, i) => a.tier === 'D' && heatPicks[i].value)
+    .map(a => (a.key === 'pressure' ? 'barometer' : 'moon'));
+  return on.length ? ' Collar studies find no effect from the ' + [...new Set(on)].join(' or the ')
+    + ', so treat a difference here as a question, not an answer.' : '';
+}
+
 function heatPaintScale() {
   const a = ACTIVITY;
   if (!a) return;
@@ -5813,6 +5839,7 @@ function heatPaintScale() {
       : rated ? 'None fell in hours a camera is known to have been watching.' + since
         : 'Too few watched hours for a rate, so only counts are shown.' + since)
     + (a.unknownWeather ? ' ' + a.unknownWeather + ' more could not be judged: no weather is on file for them.' : '')
+    + heatFolklore()
     + ' These are the spots cameras photographed, not everywhere deer went. Times are by the sun.';
 }
 
@@ -5832,5 +5859,14 @@ if (heatBtn) {
 }
 const heatOffBtn = document.getElementById('heatOff');
 if (heatOffBtn) heatOffBtn.onclick = () => heatSet(false);
-for (const c of [heatWho, heatRange, heatHours, heatCondSel, heatFrom, heatTo, heatH0, heatH1]) c.onchange = heatLoad;
+for (const c of [heatWho, heatRange, heatHours, heatFrom, heatTo, heatH0, heatH1, ...heatPicks]) c.onchange = heatLoad;
+heatMore.onclick = () => {
+  heatConds.hidden = !heatConds.hidden;
+  heatMore.setAttribute('aria-expanded', String(!heatConds.hidden));
+};
+heatClear.onclick = () => {
+  for (const s of heatPicks) s.value = '';
+  heatMore.focus();                       // the button just pressed is about to go
+  heatLoad();
+};
 `;

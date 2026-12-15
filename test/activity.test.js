@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb, upsertCamera, upsertPhoto, setCameraPlacement, upsertBuck, addDetection,
   upsertWeatherHour, groupVisits, recordCameraDay } from '../db.mjs';
-import { activity, rangeDays, inHours, CHUNKS } from '../activity.mjs';
+import { activity, rangeDays, inHours, CHUNKS, CONDITIONS } from '../activity.mjs';
 import { patterns } from '../patterns.mjs';
 import { createServer } from '../serve.mjs';
 
@@ -90,16 +90,16 @@ test('who: one buck, any named buck, and the camera\'s own words', () => {
 test('conditions cut both halves of the rate; unknown weather is in neither', () => {
   const { db, shoot, ask } = seeded();
   shoot('2025-11-05T12:40:00Z'); shoot('2025-11-06T12:40:00Z');
-  assert.equal(ask({ axis: 'light', bucket: 'dawn' }).visits, 2, 'light needs no weather');
+  assert.equal(ask({ conditions: ['light:dawn'] }).visits, 2, 'light needs no weather');
   const loc = db.prepare('SELECT weather_location_id w FROM cameras').get().w;
   for (let h = 0; h < 24; h++) {
     upsertWeatherHour(db, loc, `2025-11-05T${String(h).padStart(2, '0')}:00:00Z`, { tempF: 30, windDir: 315 });
   }
-  const nw = ask({ axis: 'wind', bucket: 'NW' });
+  const nw = ask({ conditions: ['wind:NW'] });
   assert.equal(nw.visits, 1);
   assert.ok(nw.hours >= 23 && nw.hours <= 24, String(nw.hours));
-  assert.equal(ask({ axis: 'wind', bucket: 'S' }).rate, null);
-  assert.equal(activity(db, { now: NOW, axis: 'wind', bucket: 'S' }).unknownWeather, 1, 'and it says so');
+  assert.equal(ask({ conditions: ['wind:S'] }).rate, null);
+  assert.equal(activity(db, { now: NOW, conditions: ['wind:S'] }).unknownWeather, 1, 'and it says so');
 });
 
 test('a season opens in September, and in summer "this season" is the one just finished', () => {
@@ -124,9 +124,53 @@ test('a filter that makes no sense is refused, not ignored', async t => {
   t.after(() => server.close());
   const get = q => fetch(`http://127.0.0.1:${server.address().port}/api/activity?${q}`);
   assert.equal((await get('')).status, 200);
-  assert.equal((await get('hours=4-7&cond=light:dawn&range=season')).status, 200);
-  for (const bad of ['hours=7', 'hours=0-99', 'hours=x-y', 'cond=wind:UP', 'range=soon', 'who=999', 'who=vendor-buck',
+  assert.equal((await get('hours=4-7&cond=light:dawn&cond=moon:full&cond=weekday:weekend&range=season')).status, 200);
+  for (const bad of ['hours=7', 'hours=0-99', 'hours=x-y', 'cond=wind:UP', 'cond=moon:blue', 'cond=wind', 'cond=wind:N&cond=wind:S', 'range=soon', 'who=999', 'who=vendor-buck',
     'source=both', 'source=camera&who=named', 'range=custom&from=2025-13-01', 'range=custom&from=2025-11-02&to=2025-11-01']) {
     assert.equal((await get(bad)).status, 400, bad);
   }
+});
+
+test('several conditions must all hold, for the visits and for the hours', () => {
+  const { db, shoot, ask } = seeded();
+  shoot('2025-11-05T12:40:00Z'); shoot('2025-11-05T18:00:00Z'); shoot('2025-11-06T12:40:00Z');
+  const loc = db.prepare('SELECT weather_location_id w FROM cameras').get().w;
+  for (let h = 0; h < 24; h++) {
+    upsertWeatherHour(db, loc, `2025-11-05T${String(h).padStart(2, '0')}:00:00Z`, { tempF: 30, windDir: 315 });
+  }
+  const both = ask({ conditions: ['wind:NW', 'light:dawn'] });
+  assert.equal(both.visits, 1);
+  assert.equal(both.hours, 3);
+  assert.equal(ask({ conditions: ['wind:NW', 'temp:gte65'] }).visits, 0);
+  const all = q => activity(db, { now: NOW, ...q }).unknownWeather;
+  assert.equal(all({ conditions: ['wind:NW', 'light:dawn'] }), 1, 'the dawn visit with no wind on file');
+  assert.equal(all({ conditions: ['wind:NW', 'light:night'] }), 0, 'it was not at night, so the wind never mattered');
+});
+
+test('the moon, against its published dates', () => {
+  // Full 5 November 2025 13:19 UTC; last quarter 12 November 05:28; new 20 November 06:47.
+  const { shoot, ask } = seeded();
+  shoot('2025-11-05T12:40:00Z'); shoot('2025-11-20T06:00:00Z'); shoot('2025-11-12T05:00:00Z');
+  for (const k of ['full', 'new', 'last']) assert.equal(ask({ conditions: ['moon:' + k] }).visits, 1, k);
+  assert.equal(ask({ conditions: ['moon:first'] }).visits, 0);
+  // A full moon is up at midnight and down at noon; a new one the other way round.
+  shoot('2025-11-05T06:00:00Z'); shoot('2025-11-05T18:00:00Z');
+  const full = { range: 'custom', from: '2025-11-04', to: '2025-11-05' };
+  assert.equal(ask({ ...full, hours: [22, 2], conditions: ['moonup:up'] }).visits, 1);
+  assert.equal(ask({ ...full, hours: [10, 14], conditions: ['moonup:down'] }).visits, 1);
+});
+
+test('the weekday is the camera\'s, and the choices split the week', () => {
+  const { shoot, ask } = seeded();
+  shoot('2025-11-09T04:30:00Z');                       // 22:27 on Saturday the 8th
+  assert.equal(ask({ conditions: ['weekday:Sat'] }).visits, 1);
+  assert.equal(ask({ conditions: ['weekday:Sun'] }).visits, 0);
+  assert.equal(ask({ conditions: ['weekday:weekend'] }).visits, 1);
+  assert.equal(ask({ conditions: ['weekday:workweek'] }).visits, 0);
+  for (const [axis, keys] of [['weekday', ['weekend', 'workweek']], ['moonup', ['up', 'down']],
+    ['moon', ['new', 'first', 'full', 'last']]]) {
+    const hours = keys.map(k => ask({ conditions: [axis + ':' + k] }).hours);
+    assert.equal(hours.reduce((a, b) => a + b), 240, axis + ' loses no hour and counts none twice');
+  }
+  assert.equal(new Set(CONDITIONS.map(c => c.key)).size, CONDITIONS.length);
 });

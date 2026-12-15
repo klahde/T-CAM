@@ -1014,7 +1014,10 @@ else overlays it or slides in over it.
   with too few hours is hatched and dashed rather than drawn as a zero.
 - **Deer activity** (Tools → Ground) puts those numbers on the map. Choose which
   deer (all, any named buck, one buck, or the camera's own guesses), which dates,
-  what time of day by the sun, and one weather condition. Each pin wears its
+  and what time of day by the sun. **More filters** adds light, wind direction,
+  temperature, barometer, moon phase, moon up or down, and day of the week; set
+  as many as you like and all of them have to hold. Each one thins the data, so
+  watch for the dashed rings. Each pin wears its
   count of visits and a ring whose AREA is its rate per 100 hours watched; a
   dashed ring means too few hours to give one. The ground between pins stays
   blank on purpose — six cameras are six points, and colouring the gaps would be

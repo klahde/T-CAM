@@ -96,9 +96,51 @@ function renderBuck(b) {
   main.replaceChildren.apply(main, parts);
 }
 
+/** His name, and the way to change it. Every tag points at the buck, not the name. */
+function nameRow(b) {
+  const row = el('div', 'namerow');
+  const show = focus => {
+    const go = el('button', null, 'Rename');
+    go.type = 'button';
+    go.onclick = edit;
+    row.replaceChildren(el('h1', null, b.name), go);
+    if (focus) go.focus();
+  };
+  const edit = () => {
+    const form = el('form', 'rename');
+    const box = el('input');
+    box.value = b.name; box.maxLength = 60; box.setAttribute('aria-label', 'New name');
+    const save = el('button', null, 'Save name');
+    const stop = el('button', null, 'Cancel');
+    stop.type = 'button';
+    stop.onclick = () => show(true);
+    const said = el('span', 'note bad');
+    said.setAttribute('role', 'alert');
+    form.onkeydown = e => { if (e.key === 'Escape') show(true); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      save.disabled = true;
+      try {
+        b.name = (await api('PATCH', '/api/bucks/' + b.id, { name: box.value })).name;
+        document.title = b.name + ' — TrailCam';
+        show(true);
+      } catch (err) {
+        said.textContent = 'Not renamed: ' + err.message + '.';
+        save.disabled = false;
+        box.focus();
+      }
+    };
+    form.append(box, save, stop, said);
+    row.replaceChildren(form);
+    box.select();
+  };
+  show(false);
+  return row;
+}
+
 function aboutCard(b) {
   const c = card(null);
-  c.appendChild(el('h1', null, b.name));
+  c.appendChild(nameRow(b));
   if (b.visits) {
     const g = el('div', 'grid');
     const cell = (label, value) => {
@@ -264,6 +306,14 @@ export function bucksHtml() {
   .card { background: var(--panel); border: 1px solid var(--line);
           border-radius: 12px; padding: 16px 18px; }
   .card h1 { margin: 0 0 12px; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+  .namerow { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; margin-bottom: 12px; }
+  .namerow h1 { margin: 0; }
+  .namerow button { margin: 0; padding: 4px 10px; }
+  .rename { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; width: 100%; }
+  .rename input { flex: 1 1 200px; min-width: 0; font: inherit; font-size: 18px; color: inherit; background: var(--bg);
+                  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  .rename button { padding: 8px 14px; }
+  .rename .note { flex-basis: 100%; margin: 0; }
   .card h2 { margin: 0 0 12px; font-size: 16px; }
   .card h3 { margin: 18px 0 10px; font-size: 14px; }
   .note, .sub { color: var(--muted); font-size: 14px; }

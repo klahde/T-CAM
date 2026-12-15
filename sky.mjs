@@ -34,7 +34,7 @@ const OBLIQUITY = rad(23.4397);
  * Height at which the moon counts as risen. Its parallax lowers it by about a
  * degree and refraction lifts it by about half, and the two nearly cancel.
  */
-const MOON_HORIZON = 0.133;
+export const MOON_HORIZON = 0.133;
 
 /** The moon's height, compass bearing and hour angle, in degrees. */
 export function moonPosition(ms, lat, lng) {
