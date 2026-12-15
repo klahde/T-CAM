@@ -132,6 +132,10 @@ export function reviewHtml({ species = [], bucks = [], remaining = 0 } = {}) {
            background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
            padding: 9px 14px; font-size: 13px; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
   .toast.bad { border-color: var(--bad); color: var(--bad); }
+  .history { grid-column: 1 / -1; }
+  .history-row { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
+  .history-row .detail { flex:1; min-width:0; }
+  .history-row button { padding:7px 10px; cursor:pointer; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
 </style>
 
 <header>
@@ -153,6 +157,7 @@ const mainEl = document.getElementById('main');
 const countEl = document.getElementById('count');
 
 let queue = [];        // visits still to look at
+let recentlyReviewed = [];
 let visit = null;      // the one on screen
 let frame = 0;         // which photo of it
 let bucks = D.bucks || [];
@@ -188,6 +193,8 @@ async function loadQueue() {
   const data = await api('GET', '/api/visits?unreviewed=1&limit=50');
   queue = data.visits;
   D.remaining = data.remaining;
+  const history = await api('GET', '/api/recently-reviewed?limit=50');
+  recentlyReviewed = history.visits || [];
   visit = queue[0] || null;
   frame = 0;
   render();
@@ -249,6 +256,7 @@ function render() {
       ? 'Every visit has been looked at. New ones appear here after the next sync.'
       : 'No visits loaded. Run a sync, then group photos into visits.'));
     mainEl.appendChild(done);
+    renderRecentlyReviewed();
     return;
   }
 
@@ -435,6 +443,36 @@ function render() {
   side.appendChild(help);
 
   mainEl.appendChild(side);
+  renderRecentlyReviewed();
+}
+
+function renderRecentlyReviewed() {
+  if (!recentlyReviewed.length) return;
+  const card = el('section', 'card history');
+  card.appendChild(el('h2', null, 'Recently reviewed'));
+  card.appendChild(el('div', 'sub', 'Restore a visit if it was accidentally marked complete. Each restore is recorded.'));
+  for (const v of recentlyReviewed) {
+    const row = el('div', 'history-row');
+    const detail = el('div', 'detail');
+    detail.appendChild(el('div', null, v.camera_name || 'Camera'));
+    detail.appendChild(el('div', 'sub', when(v.started_at) + ' · reviewed ' + when(v.reviewed_at)));
+    row.appendChild(detail);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Restore to queue';
+    button.onclick = async () => {
+      if (!confirm('Put this visit back into the review queue?')) return;
+      button.disabled = true;
+      try {
+        await api('POST', '/api/visits/' + v.id + '/review', { reviewed: false });
+        await loadQueue();
+        toast('Visit restored to the review queue');
+      } catch (err) { button.disabled = false; toast(err.message, true); }
+    };
+    row.appendChild(button);
+    card.appendChild(row);
+  }
+  mainEl.appendChild(card);
 }
 
 // ---- actions ----------------------------------------------------------
