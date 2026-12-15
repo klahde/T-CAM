@@ -123,6 +123,12 @@ export const mapStyles = `
               z-index: 6; background: var(--panel); border: 1px solid var(--accent);
               border-radius: 8px; padding: 7px 12px; font-size: 12px; color: var(--ink);
               box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+  .placetip { z-index: 10; line-height: 1.5; }
+  .placetip button { font: inherit; font-weight: 600; margin-left: 6px; padding: 4px 10px; cursor: pointer;
+                     color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  /* While a pin is being set the ground is the whole job: the camera's panel
+     and the tool list would be lying on top of it. */
+  #map.pinning .selpanel, #map.pinning #tooltree { display: none; }
   .terrainnote b { color: var(--ink); }
   /* The map clips its overflow, so a form taller than 420px loses its ends —
      and with them the Save row. It was already close with sixteen wind buttons
@@ -1006,7 +1012,10 @@ let layerKey = 'satellite';
 try { layerKey = localStorage.getItem('trailcam.layer') || 'satellite'; } catch { /* ignore */ }
 if (!LAYERS[layerKey]) layerKey = 'satellite';
 const saveLayer = k => { try { localStorage.setItem('trailcam.layer', k); } catch { /* ignore */ } };
-const located = D.cameras.filter(c => typeof c.lat === 'number' && typeof c.lng === 'number');
+// Worked out again whenever a pin is set or removed: a camera pinned for the
+// first time was not in the list made at load, so its pin never drew.
+const locatedCameras = () => D.cameras.filter(c => typeof c.lat === 'number' && typeof c.lng === 'number');
+let located = locatedCameras();
 const mapEl = document.getElementById('map');
 const tilesEl = document.getElementById('tiles');
 const pinsEl = document.getElementById('pins');
@@ -2107,7 +2116,7 @@ function clearMapModes(keep) {
   if (keep !== 'facing' && facingPick) { facingPick = null; }
   // clearMapModes is the single place that knows every mode. A button that
   // forgets to turn this one off is how "+ Add stand" once turned nothing off.
-  if (keep !== 'place' && placePick) { placePick = null; }
+  if (keep !== 'place' && placePick) cancelPlacement();
   if (keep !== 'measure' && measuring) stopMeasuring();
   if (keep !== 'field' && fielding) cancelFielding();
   if (keep !== 'entry' && entryPick) cancelEntryPick();
@@ -3299,8 +3308,11 @@ function setCameraPlacement(cameraId, at) {
         cam.placed = updated.placed;
         cam.facing = updated.facing;
         cam.facingLine = updated.facingLine;
+        located = locatedCameras();
         showCameraPanel(cam);
       }
+      rebuildGrounds();
+      if (heatOn) heatLoad();
       draw();
     })
     .catch(err => {
@@ -3311,11 +3323,38 @@ function setCameraPlacement(cameraId, at) {
 }
 
 /**
+ * Arm the next click on the ground to set this camera's pin, and say so over
+ * the map. The tip carries the way out: an armed click nobody can call off is
+ * how a pin lands somewhere by accident.
+ */
+function armPlacement(c, instruction) {
+  clearMapModes('place');
+  cancelPlacement();
+  placePick = { cameraId: c.id };
+  mapEl.classList.add('placing', 'pinning');
+  const tip = el('div', 'routetip placetip', instruction + ' ');
+  const stop = el('button', null, 'Cancel');
+  stop.type = 'button';
+  stop.onclick = cancelPlacement;
+  tip.appendChild(stop);
+  mapEl.appendChild(tip);
+}
+
+function cancelPlacement() {
+  placePick = null;
+  mapEl.querySelector('.placetip')?.remove();
+  mapEl.classList.remove('placing', 'pinning');
+}
+addEventListener('keydown', e => { if (placePick && e.key === 'Escape') cancelPlacement(); });
+
+/**
  * Open a camera from its dashboard card. Cameras without GPS still get a
  * useful route into the map: frame the known property features and arm the
  * existing placement tool instead of requiring a pin that does not exist.
  */
 function findCameraOnMap(c) {
+  // The report this was pressed in lies over the ground about to be clicked.
+  setDrawer(false);
   showCameraPanel(c);
   const hasPoint = Number.isFinite(c.lat) && Number.isFinite(c.lng);
   // "Find on Map" must always offer a way to set the actual camera position.
@@ -3324,14 +3363,9 @@ function findCameraOnMap(c) {
   // invisible in precisely that case.
   if (hasPoint) ({ centre, zoom } = frameFor([[c.lng, c.lat]]));
   else if (framePoints.length) ({ centre, zoom } = frameFor(framePoints));
-  placePick = { cameraId: c.id };
-  mapEl.classList.add('placing');
-  const instruction = hasPoint
-    ? 'Click the exact spot where this camera is mounted to correct its pin. Its original GPS fix will be kept.'
-    : 'This camera has no GPS fix. Pan and zoom to its location, then click the exact spot to add its pin.';
-  selPanel.appendChild(el('div', 'kind', instruction));
-  mapEl.querySelector('.routetip')?.remove();
-  mapEl.appendChild(el('div', 'routetip', instruction));
+  armPlacement(c, hasPoint
+    ? 'Click the exact spot where ' + c.name + ' is mounted.'
+    : 'Drag and zoom to where ' + c.name + ' is mounted, then click that spot to set its pin.');
   draw();
 }
 
@@ -3367,19 +3401,13 @@ function showCameraPanel(c) {
   // camera inherits that error, so correcting it has to be possible.
   const place = document.createElement('button');
   place.type = 'button';
-  place.textContent = c.placed ? 'Move the pin' : 'Correct the pin';
-  place.onclick = () => {
-    clearMapModes('place');
-    placePick = { cameraId: c.id };
-    mapEl.classList.add('placing');
-    selPanel.appendChild(el('div', 'kind',
-      'Click where the camera actually is. The GPS fix is kept.'));
-  };
+  place.textContent = c.placed ? 'Move the pin' : Number.isFinite(c.lat) ? 'Correct the pin' : 'Set the pin';
+  place.onclick = () => armPlacement(c, 'Click where ' + c.name + ' actually is.');
   btns.appendChild(place);
 
   if (c.placed) {
     const undo = document.createElement('button');
-    undo.type = 'button'; undo.textContent = 'Use the GPS fix';
+    undo.type = 'button'; undo.textContent = c.placed.fromFix === null ? 'Remove the pin' : 'Use the GPS fix';
     // Reachable on purpose, like Clear facing: a camera that has since been
     // moved makes yesterday's correction the wrong answer, and removing it is
     // the only honest fix.
@@ -4622,8 +4650,7 @@ mapEl.addEventListener('click', e => {
     if (qx < 0 || qy < 0 || qx > rp.width || qy > rp.height) return;
     const at = pixelToLatLng(qx, qy);
     const id = placePick.cameraId;
-    placePick = null;
-    mapEl.classList.remove('placing');
+    cancelPlacement();
     setCameraPlacement(id, { lat: at.lat, lng: at.lng });
     return;
   }

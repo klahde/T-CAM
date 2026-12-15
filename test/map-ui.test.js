@@ -460,6 +460,24 @@ test('the activity bar clears the fixed top bar', () => {
   assert.doesNotMatch(rule.slice(0, 200), /top: 10px/);
 });
 
+test('a camera pinned for the first time appears at once, and the way is cleared to pin it', () => {
+  // The list of cameras with a position was worked out once, at load. A first
+  // pin saved correctly and drew nothing until the page was reloaded, so it
+  // read as "the click did nothing" and later as "it pinned itself".
+  assert.doesNotMatch(mapScript, /const located = /);
+  const save = mapScript.slice(mapScript.indexOf('function setCameraPlacement('));
+  assert.match(save.slice(0, 1500), /cam\.lat = updated\.lat[\s\S]*located = locatedCameras\(\)[\s\S]*draw\(\)/);
+  // The report covers the ground that has to be clicked, all of it on a phone.
+  const find = mapScript.slice(mapScript.indexOf('function findCameraOnMap(c)'));
+  assert.match(find.slice(0, 1600), /setDrawer\(false\)/);
+  // An armed click that cannot be called off is how a pin lands by accident.
+  const arm = mapScript.slice(mapScript.indexOf('function armPlacement('));
+  assert.match(arm.slice(0, 900), /'Cancel'[\s\S]*cancelPlacement/);
+  assert.match(mapStyles, /#map\.pinning \.selpanel, #map\.pinning #tooltree \{ display: none; \}/);
+  const off = mapScript.slice(mapScript.indexOf('function cancelPlacement('));
+  assert.match(off.slice(0, 400), /placePick = null[\s\S]*placetip[\s\S]*remove\(\)/);
+});
+
 test('the activity bar is really hidden when it is off', () => {
   // display:flex on an id outranks the hidden attribute, so the bar sat over
   // the map on every load until somebody looked at a phone screenshot.
@@ -483,9 +501,10 @@ test('Find on Map always makes manual camera placement visible, with or without 
   assert.match(body, /showCameraPanel\(c\)/);
   assert.match(body, /if \(hasPoint\).*frameFor\(\[\[c\.lng, c\.lat\]\]\)/);
   assert.match(body, /else if \(framePoints\.length\).*frameFor\(framePoints\)/);
-  assert.match(body, /placePick = \{ cameraId: c\.id \}/,
+  assert.match(body, /\n  armPlacement\(c, hasPoint/,
     'placement is armed even when a GPS fix exists');
-  assert.match(body, /mapEl\.appendChild\(el\('div', 'routetip', instruction\)\)/,
+  const arm = mapScript.slice(mapScript.indexOf('function armPlacement('));
+  assert.match(arm.slice(0, 900), /placePick = \{ cameraId: c\.id \}[\s\S]*mapEl\.appendChild\(tip\)/,
     'the instruction is visible over the map, not buried in the camera panel');
   assert.match(mapScript, /if \(placePick\)[\s\S]{0,500}setCameraPlacement\(id, \{ lat: at\.lat, lng: at\.lng \}\)/);
 });

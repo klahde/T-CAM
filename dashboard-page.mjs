@@ -383,6 +383,9 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
   /* Everything pinned to the map's top edge drops below the bar. */
   .zoom { top: 52px; }
   .maptools { top: 52px; }
+  /* At its own 12px it sat behind the top bar, so nobody was ever told that
+     the next click sets a pin. */
+  .routetip { top: 56px; width: max-content; max-width: min(520px, calc(100% - 130px)); }
   .standform.aside { top: 52px; }
   /* The report: the whole old page, in a drawer. Scrolls on its own, so a
      long camera list never moves the map behind it. */
