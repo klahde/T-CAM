@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   openDb, upsertCamera, upsertPhoto, upsertBuck, addDetection, groupVisits, allVisits,
-  visitById, photosForVisit, reviewVisit, detectionsForVisit, updateDetection,
+  visitById, photosForVisit, reviewVisit, recentReviewActions, detectionsForVisit, updateDetection,
   deleteDetection, allBucks, recentDetectionCounts, VISIT_GAP_SECONDS,
   SPECIES, VENDOR_SPECIES, speciesFromVendorWord,
 } from '../db.mjs';
@@ -259,6 +259,12 @@ test('tagging and reviewing a visit over HTTP', async t => {
   assert.equal(done.status, 200);
   const after = await (await json('GET', '/api/visits?unreviewed=1')).json();
   assert.equal(after.remaining, 1);
+  const audit = await (await json('GET', '/api/review-audit')).json();
+  assert.equal(audit.actions.length, 1);
+  assert.equal(audit.actions[0].visit_id, visit.id);
+  assert.equal(audit.actions[0].reviewed, 1);
+  assert.match(audit.actions[0].source, /127\\.0\\.0\\.1/);
+  assert.ok(!('ip' in audit.actions[0]), 'the audit does not retain IP addresses');
 });
 
 test("the camera's claim arrives as a suggestion, not a tag", async t => {
