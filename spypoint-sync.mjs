@@ -211,6 +211,22 @@ async function main() {
       if (!lines.length) console.log('  every field was read');
       for (const line of lines) console.log(`  ${line}`);
     }
+    // GPS is per physical camera, not per model. The full schema dump above
+    // intentionally shows one representative per model, but that hid the
+    // exact case we need to diagnose: two cameras of the same model where one
+    // reports a fix and another does not. Print every camera's location-like
+    // paths separately, still using the default redaction so this output can
+    // safely be shared without exposing hunting-property coordinates.
+    for (const cam of cameras) {
+      const row = provider.normalizeCamera(cam);
+      const gps = shapeLines(cam).filter(line =>
+        /lat|lon|lng|coord|geohash|position|gps/i.test(line.split(' = ', 1)[0]));
+      console.log(`\n=== GPS fields — ${row.name} ===`);
+      console.log(`  normalized: ${Number.isFinite(row.lat) && Number.isFinite(row.lng)
+        ? 'position found' : 'NO POSITION'}; fix: ${row.gpsFix ?? 'none'}`);
+      if (gps.length) for (const line of gps) console.log(`  ${line}`);
+      else console.log('  no GPS/location-like fields in this camera document');
+    }
     // An empty photo list is ambiguous on its own: it could mean the account
     // genuinely holds no photos, or that this query is shaped wrong. Dump the
     // response envelope for EVERY camera so the two can be told apart.
