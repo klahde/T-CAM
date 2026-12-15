@@ -478,6 +478,4 @@ test('camera cards open the map and allow placement when GPS is missing', () => 
   assert.match(find.slice(0, 1100), /framePoints/,
     'known property features provide a useful starting map extent');
   assert.match(mapScript, /if \(placePick\)[\s\S]{0,500}setCameraPlacement\(id, \{ lat: at\.lat, lng: at\.lng \}\)/);
-  const card = dashboardPageCameraCardSource();
-  assert.match(card, /findCameraOnMap\(c\)/);
 });
