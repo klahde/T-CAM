@@ -471,11 +471,15 @@ test('the board hands the map its numbers rather than the map fetching again', (
 });
 
 
-test('camera cards open the map and allow placement when GPS is missing', () => {
+test('Find on Map always makes manual camera placement visible, with or without GPS', () => {
   const find = mapScript.slice(mapScript.indexOf('function findCameraOnMap(c)'));
-  assert.match(find.slice(0, 1100), /showCameraPanel\(c\)/);
-  assert.match(find.slice(0, 1100), /Number\.isFinite\(c\.lat\)[\s\S]*?placePick = \{ cameraId: c\.id \}/);
-  assert.match(find.slice(0, 1100), /framePoints/,
-    'known property features provide a useful starting map extent');
+  const body = find.slice(0, find.indexOf('\n}'));
+  assert.match(body, /showCameraPanel\(c\)/);
+  assert.match(body, /if \(hasPoint\).*frameFor\(\[\[c\.lng, c\.lat\]\]\)/);
+  assert.match(body, /else if \(framePoints\.length\).*frameFor\(framePoints\)/);
+  assert.match(body, /placePick = \{ cameraId: c\.id \}/,
+    'placement is armed even when a GPS fix exists');
+  assert.match(body, /mapEl\.appendChild\(el\('div', 'routetip', instruction\)\)/,
+    'the instruction is visible over the map, not buried in the camera panel');
   assert.match(mapScript, /if \(placePick\)[\s\S]{0,500}setCameraPlacement\(id, \{ lat: at\.lat, lng: at\.lng \}\)/);
 });

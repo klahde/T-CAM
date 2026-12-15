@@ -3283,16 +3283,20 @@ function setCameraPlacement(cameraId, at) {
 function findCameraOnMap(c) {
   showCameraPanel(c);
   const hasPoint = Number.isFinite(c.lat) && Number.isFinite(c.lng);
-  if (hasPoint) {
-    ({ centre, zoom } = frameFor([[c.lng, c.lat]]));
-    draw();
-    return;
-  }
-  if (framePoints.length) ({ centre, zoom } = frameFor(framePoints));
+  // "Find on Map" must always offer a way to set the actual camera position.
+  // A GPS fix can exist but still be inaccurate or hard to distinguish on
+  // aerial imagery; returning early here made the manual-placement path
+  // invisible in precisely that case.
+  if (hasPoint) ({ centre, zoom } = frameFor([[c.lng, c.lat]]));
+  else if (framePoints.length) ({ centre, zoom } = frameFor(framePoints));
   placePick = { cameraId: c.id };
   mapEl.classList.add('placing');
-  selPanel.appendChild(el('div', 'kind',
-    'This camera has not supplied GPS coordinates. Pan and zoom to its location, then click the map to place its pin. The placement will be saved separately from GPS.'));
+  const instruction = hasPoint
+    ? 'Click the exact spot where this camera is mounted to correct its pin. Its original GPS fix will be kept.'
+    : 'This camera has no GPS fix. Pan and zoom to its location, then click the exact spot to add its pin.';
+  selPanel.appendChild(el('div', 'kind', instruction));
+  mapEl.querySelector('.routetip')?.remove();
+  mapEl.appendChild(el('div', 'routetip', instruction));
   draw();
 }
 
