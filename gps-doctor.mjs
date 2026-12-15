@@ -121,11 +121,11 @@ const fixPoint = fix => {
 /** Hide every line that contains exact coordinates or a reversible location encoding. */
 export function redactGpsLines(lines, showCoordinates = false) {
   if (showCoordinates) return [...lines];
-  return lines.map(line =>
-    line.includes('lat ') || line.includes('lng ')
-      || line.includes('DMS  ') || line.includes('hash "')
-      ? '  [exact coordinate details hidden; pass --show-coordinates to reveal]'
-      : line
+  return lines.map(line => line
+    .replace(/\\b(lat|lng)\\s+-?\\d+(?:\\.\\d+)?/g, '$1 [hidden]')
+    .replace(/\\bDMS\\s+"[^"]*"\\s*\\/\\s*"[^"]*"/g, 'DMS [hidden]')
+    .replace(/\\bhash\\s+"[^"]+"/g, 'hash [hidden]')
+    .replace(/\\bcell\\s+[-\\d.]+\\.\\.[-\\d.]+,\\s*[-\\d.]+\\.\\.[-\\d.]+/g, 'cell [hidden]')
   );
 }
 
