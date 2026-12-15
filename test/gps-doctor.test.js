@@ -13,7 +13,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dms, geohashCell, cellContains, redactGpsLines } from '../gps-doctor.mjs';
-import { openDb, upsertCamera, distanceM } from '../db.mjs';
+import { openDb, upsertCamera, setCameraPlacement, distanceM } from '../db.mjs';
 import { cameraSummary } from '../providers/spypoint.mjs';
 import { FLEX_M } from '../fixtures/cameras.js';
 
@@ -136,6 +136,19 @@ test('a document with no position never advises a sync that would erase the row'
   assert.doesNotMatch(out, /DATABASE is the older/);
   // The old failure: null coerced to 0 and produced a Null Island drift.
   assert.doesNotMatch(out, /11,001,466|11001466/);
+});
+
+test('a manually corrected pin is identified separately from the device GPS fix', () => {
+  const dir = plant({
+    fixes: [FIX('2026-08-30T12:00:00.000Z', 44.123456, -90.654321)],
+    rowLat: 44.123456, rowLng: -90.654321,
+  });
+  const db = openDb(dir);
+  setCameraPlacement(db, 'spypoint:flex-m', { lat: 44.2, lng: -90.8 });
+  db.close();
+  const out = run(dir);
+  assert.match(out, /CORRECTED BY HAND/);
+  assert.match(out, /The map draws that correction, not the fix this report compares/);
 });
 
 test('a camera with no position anywhere is said to have none, not to match', () => {
