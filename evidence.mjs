@@ -350,9 +350,10 @@ export function evidenceConfidence(result) {
 export function evidenceFor(db, sit, { species = 'deer', bucksOnly = false,
   minHours = MIN_HOURS } = {}) {
   const cams = db.prepare(`
-    SELECT c.id, c.name, c.lat, c.lng, c.weather_location_id AS loc
-    FROM cameras c WHERE c.lat IS NOT NULL AND c.lng IS NOT NULL
-  `).all();
+    SELECT c.id, c.name, COALESCE(c.placed_lat, c.lat) AS lat,
+           COALESCE(c.placed_lng, c.lng) AS lng, c.weather_location_id AS loc
+    FROM cameras c
+  `).all().filter(c => c.lat !== null && c.lng !== null);
   if (!cams.length) return { condition: null, rows: [], minHours, note: 'no cameras with coordinates' };
 
   const hoursByLoc = new Map();

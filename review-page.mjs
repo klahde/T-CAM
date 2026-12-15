@@ -144,6 +144,7 @@ export function reviewHtml({ species = [], bucks = [], remaining = 0 } = {}) {
   <a href="/">&larr; back to the map</a>
   <a href="/tonight">Tonight &rarr;</a>
   <a href="/journal">Journal</a>
+  <a href="/bucks">Bucks</a>
 </header>
 
 <main id="main"></main>

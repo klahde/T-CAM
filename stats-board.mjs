@@ -58,7 +58,7 @@ export const statsMarkup = String.raw`
   <div id="sbAxisBtns" class="sb-axisbtns"></div>
   <div id="sbMatrixArea"></div>
 
-  <h3 class="sb-h">Named bucks <em>your confirmed tags only &mdash; the camera says &ldquo;deer&rdquo;, never which one</em></h3>
+  <h3 class="sb-h">Named bucks <em>your confirmed tags only &mdash; the camera says &ldquo;deer&rdquo;, never which one</em> <a class="reviewlink" href="/bucks">each one&rsquo;s history &rarr;</a></h3>
   <div id="sbBuckArea"></div>
 </section>
 `;

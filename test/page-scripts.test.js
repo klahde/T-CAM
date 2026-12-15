@@ -227,3 +227,10 @@ test('the journal page script parses', async () => {
   const { journalHtml } = await import('../journal-page.mjs');
   assert.doesNotThrow(() => new vm.Script(inlineScript(journalHtml())));
 });
+
+test('the bucks page script parses', async () => {
+  const { bucksHtml } = await import('../bucks-page.mjs');
+  const script = inlineScript(bucksHtml());
+  assert.ok(!script.includes('`'), 'no backtick escaped into the page');
+  assert.doesNotThrow(() => new vm.Script(script));
+});

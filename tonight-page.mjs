@@ -1009,6 +1009,7 @@ export function tonightHtml({ title = 'Tonight' } = {}) {
     <a href="/">Map</a>
     <a href="/review">Review</a>
     <a href="/journal">Journal</a>
+    <a href="/bucks">Bucks</a>
   </nav>
 </header>
 

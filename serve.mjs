@@ -77,6 +77,8 @@ import { dayOf } from './camera-days.mjs';
 import { reviewHtml } from './review-page.mjs';
 import { tonightHtml } from './tonight-page.mjs';
 import { journalHtml } from './journal-page.mjs';
+import { bucksHtml } from './bucks-page.mjs';
+import { buckList, buckProfile, updateBuck } from './bucks.mjs';
 import { swSource, manifest, iconSvg } from './offline.mjs';
 import {
   fetchArchive, climatology, standCoverage, SEASON_MONTHS,
@@ -764,6 +766,9 @@ export function createServer({ out = OPT.out } = {}) {
       }
 
       // The season, and what it is entitled to claim from it.
+      if (req.method === 'GET' && (url.pathname === '/bucks' || url.pathname === '/bucks/')) {
+        return send(res, 200, 'text/html; charset=utf-8', bucksHtml());
+      }
       if (req.method === 'GET' && (url.pathname === '/journal' || url.pathname === '/journal/')) {
         return send(res, 200, 'text/html; charset=utf-8', journalHtml());
       }
@@ -1241,6 +1246,29 @@ export function createServer({ out = OPT.out } = {}) {
           return deleteDetection(db, id)
             ? sendJson(res, 200, { deleted: id })
             : sendJson(res, 404, { error: `no detection with id ${id}` });
+        }
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/bucks/summary') {
+        return sendJson(res, 200, buckList(db));
+      }
+      const buckMatch = url.pathname.match(/^\/api\/bucks\/(\d+)(\/profile)?$/);
+      if (buckMatch && req.method === 'GET' && buckMatch[2]) {
+        const profile = buckProfile(db, Number(buckMatch[1]));
+        if (!profile) return sendJson(res, 404, { error: `no buck ${buckMatch[1]}` });
+        for (const s of profile.sightings) {
+          s.file = photoForClient({ file_path: s.file }).file;
+        }
+        return sendJson(res, 200, profile);
+      }
+      if (buckMatch && req.method === 'PATCH' && !buckMatch[2]) {
+        const b = await readJson(req);
+        try {
+          const buck = updateBuck(db, Number(buckMatch[1]), { name: b.name, notes: b.notes });
+          if (!buck) return sendJson(res, 404, { error: `no buck ${buckMatch[1]}` });
+          return sendJson(res, 200, buck);
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
         }
       }
 

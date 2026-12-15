@@ -371,6 +371,7 @@ export function journalHtml() {
     <a href="/">Map</a>
     <a href="/tonight">Tonight</a>
     <a href="/review">Review</a>
+    <a href="/bucks">Bucks</a>
   </nav>
 </header>
 

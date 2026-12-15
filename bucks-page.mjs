@@ -1,0 +1,322 @@
+/**
+ * bucks-page.mjs — the named bucks, and one buck's whole history.
+ *
+ * Opening a buck puts his number in the address (#3), so Back works and a
+ * profile can be bookmarked. Everything said about him is said in visits you
+ * confirmed; see bucks.mjs for what the page deliberately does not claim.
+ */
+
+import { registerSnippet } from './offline.mjs';
+
+const BROWSER = String.raw`
+const main = document.getElementById('main');
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = text;
+  return n;
+};
+const card = heading => {
+  const c = el('section', 'card');
+  if (heading) c.appendChild(el('h2', null, heading));
+  return c;
+};
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const date = iso => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const when = iso => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  + ', ' + new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+async function api(method, url, body) {
+  const res = await fetch(url, { method,
+    headers: body ? { 'content-type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+let turn = 0;          // a slow answer must not draw over a later click
+
+async function route() {
+  const mine = ++turn;
+  const id = Number(location.hash.slice(1)) || null;
+  try {
+    const data = await api('GET', id ? '/api/bucks/' + id + '/profile' : '/api/bucks/summary');
+    if (mine !== turn) return;
+    if (id) renderBuck(data); else renderList(data);
+    window.scrollTo(0, 0);
+  } catch (err) {
+    if (mine !== turn) return;
+    const c = card(null);
+    c.appendChild(el('p', 'note bad', 'Could not read this: ' + err.message));
+    c.appendChild(back());
+    main.replaceChildren(c);
+  }
+}
+
+function back() {
+  const a = el('a', 'back', '← All bucks');
+  a.href = '#';
+  return a;
+}
+
+function renderList(bucks) {
+  document.title = 'Bucks — TrailCam';
+  if (!bucks.length) {
+    const c = card('No bucks named yet');
+    c.appendChild(el('p', 'note', 'Name one while tagging a visit in Review, and his history builds here.'));
+    main.replaceChildren(c);
+    return;
+  }
+  const list = el('div', 'list');
+  for (const b of bucks) {
+    const a = el('a', 'card buck');
+    a.href = '#' + b.id;
+    a.appendChild(el('b', null, b.name));
+    a.appendChild(el('span', null, b.visits
+      ? plural(b.visits, 'visit') + ' on ' + plural(b.cameras, 'camera')
+      : 'no confirmed sightings'));
+    if (b.visits) a.appendChild(el('span', null, 'last seen ' + date(b.lastSeen) + ' at ' + b.lastCamera));
+    list.appendChild(a);
+  }
+  main.replaceChildren(list);
+}
+
+function gap(min) {
+  if (min < 60) return plural(min, 'minute');
+  if (min < 48 * 60) return plural(Math.round(min / 60), 'hour');
+  return plural(Math.round(min / 1440), 'day');
+}
+const far = m => (m < 400 ? Math.round(m * 1.09361) + ' yd' : (m / 1609.344).toFixed(1) + ' mi');
+
+function renderBuck(b) {
+  document.title = b.name + ' — TrailCam';
+  const parts = [back(), aboutCard(b)];
+  if (b.visits) parts.push(whereCard(b), whenCard(b), historyCard(b));
+  main.replaceChildren.apply(main, parts);
+}
+
+function aboutCard(b) {
+  const c = card(null);
+  c.appendChild(el('h1', null, b.name));
+  if (b.visits) {
+    const g = el('div', 'grid');
+    const cell = (label, value) => {
+      const d = el('div');
+      d.appendChild(el('span', null, label));
+      d.appendChild(el('b', null, value));
+      g.appendChild(d);
+    };
+    cell('Visits', String(b.visits));
+    cell('Photos', String(b.frames));
+    cell('Days seen', String(b.days));
+    cell('First seen', date(b.firstSeen));
+    cell('Last seen', date(b.lastSeen));
+    c.appendChild(g);
+  } else {
+    c.appendChild(el('p', 'note', 'No confirmed sightings. Tag him on a visit in Review.'));
+  }
+
+  const form = el('form');
+  const label = el('label', null, 'Notes');
+  label.htmlFor = 'notes';
+  const box = el('textarea');
+  box.id = 'notes'; box.rows = 2; box.value = b.notes || '';
+  box.placeholder = 'Antlers, scars, anything that tells him apart';
+  const save = el('button', null, 'Save notes');
+  save.type = 'submit';
+  const said = el('span', 'note');
+  said.setAttribute('role', 'status');
+  box.oninput = () => { said.textContent = ''; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      await api('PATCH', '/api/bucks/' + b.id, { notes: box.value });
+      said.textContent = 'Saved.';
+    } catch (err) { said.textContent = 'Not saved: ' + err.message; }
+    save.disabled = false;
+  };
+  form.append(label, box, save, said);
+  c.appendChild(form);
+  return c;
+}
+
+/** Horizontal counts. The number is always written, so the bar is only a shape. */
+function bars(rows) {
+  const max = Math.max.apply(null, rows.map(r => r.n).concat([1]));
+  const t = el('div', 'bars');
+  for (const r of rows) {
+    const row = el('div', 'bar');
+    const nm = el('div', 'nm', r.name);
+    if (r.sub) nm.appendChild(el('i', null, r.sub));
+    const track = el('div', 'track');
+    const fill = el('i');
+    fill.style.width = (100 * r.n / max) + '%';
+    track.appendChild(fill);
+    row.append(nm, track, el('div', 'val', String(r.n)));
+    t.appendChild(row);
+  }
+  return t;
+}
+
+function whereCard(b) {
+  const c = card('Where');
+  c.appendChild(bars(b.byCamera.map(x => ({ name: x.name, n: x.visits,
+    sub: (x.property ? x.property + ', ' : '') + 'last ' + date(x.lastSeen) }))));
+  return c;
+}
+
+const BAND = { dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk', night: 'Night', unknown: 'Camera not on the map' };
+
+function whenCard(b) {
+  const c = card('When');
+  c.appendChild(bars(b.byBand.map(x => ({ name: BAND[x.band], n: x.visits }))));
+  c.appendChild(el('p', 'note', 'Dawn and dusk run an hour and a half either side of sunrise and sunset.'));
+  if (b.byMonth.length > 1) {
+    const h = el('h3', null, 'By month');
+    c.appendChild(h);
+    c.appendChild(bars(b.byMonth.map(x => ({ n: x.visits,
+      name: new Date(x.month + '-15T12:00:00Z').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) }))));
+  }
+  c.appendChild(el('p', 'caveat', 'Visits counted, not a rate. A month or an hour with no visits '
+    + 'can mean he was elsewhere or that no camera was working.'));
+  return c;
+}
+
+function conditions(s) {
+  const bits = [];
+  const w = s.conditions;
+  if (w && w.tempF !== null) bits.push(Math.round(w.tempF) + '°F');
+  if (w && w.windMph !== null) {
+    bits.push('wind ' + (w.windDir === null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(w.windDir / 45) % 8] + ' ')
+      + Math.round(w.windMph) + ' mph');
+  }
+  if (s.band !== 'unknown') bits.push(BAND[s.band].toLowerCase());
+  if (s.sky) bits.push(s.sky.moon.phase + ' moon');
+  return bits.join(' · ');
+}
+
+function historyCard(b) {
+  const c = card('Every confirmed visit');
+  let moved = false;
+  const list = el('ol', 'log');
+  for (const s of b.sightings) {
+    const li = el('li');
+    if (s.file) {
+      const img = el('img');
+      img.src = s.file; img.loading = 'lazy';
+      img.alt = b.name + ' at ' + s.cameraName;
+      img.onerror = () => img.remove();
+      li.appendChild(img);
+    }
+    const t = el('div');
+    t.appendChild(el('b', null, s.cameraName));
+    t.appendChild(el('div', null, when(s.takenAt)));
+    t.appendChild(el('div', 'sub', conditions(s)));
+    const p = s.sincePrevious;
+    if (p) {
+      if (!p.sameCamera) moved = true;
+      t.appendChild(el('div', 'sub', gap(p.minutes) + ' after the visit before'
+        + (p.sameCamera ? ', same camera' : p.metres === null ? ', another camera' : ', ' + far(p.metres) + ' away')));
+    }
+    li.appendChild(t);
+    list.appendChild(li);
+  }
+  c.appendChild(list);
+  if (moved) {
+    c.appendChild(el('p', 'caveat', 'Distances are straight lines between cameras. '
+      + 'Nothing photographed the way he went.'));
+  }
+  return c;
+}
+
+window.addEventListener('hashchange', route);
+route();
+`;
+
+export function bucksHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Bucks — TrailCam</title>
+<style>
+  :root { --bg: #f6f7f5; --panel: #fff; --ink: #1a1c19; --muted: #5d6159;
+          --line: #dcdfd8; --bad: #b3352b; --accent: #375a3f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14160f; --panel: #1d2018; --ink: #e8eae2; --muted: #9aa08f;
+            --line: #2f3428; --bad: #e8776b; --accent: #8fbf9c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap;
+           padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  header > b { font-size: 18px; }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  a { color: var(--accent); text-decoration: none; font-size: 14px; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 18px 60px;
+         display: flex; flex-direction: column; gap: 14px; }
+  .back { align-self: flex-start; padding: 4px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line);
+          border-radius: 12px; padding: 16px 18px; }
+  .card h1 { margin: 0 0 12px; font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  .card h3 { margin: 18px 0 10px; font-size: 14px; }
+  .note, .sub { color: var(--muted); font-size: 14px; }
+  .note { margin: 10px 0 0; }
+  .note.bad { color: var(--bad); }
+  .caveat { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line);
+            color: var(--muted); font-size: 13px; }
+  .list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .buck { display: flex; flex-direction: column; color: var(--ink); }
+  .buck:hover { border-color: var(--accent); }
+  .buck b { font-size: 18px; overflow-wrap: anywhere; }
+  .buck span { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px 16px; }
+  .grid span { display: block; color: var(--muted); font-size: 13px; }
+  .grid b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  form { margin-top: 16px; }
+  label { display: block; font-size: 14px; margin-bottom: 4px; }
+  textarea { width: 100%; font: inherit; color: inherit; background: var(--bg);
+             border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+  button { margin: 8px 10px 0 0; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer;
+           color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 8px; }
+  button:hover { border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bars { display: flex; flex-direction: column; gap: 9px; }
+  .bar { display: grid; grid-template-columns: minmax(110px, 34%) 1fr 32px; gap: 10px;
+         align-items: center; font-size: 14px; }
+  .bar .nm { overflow-wrap: anywhere; }
+  .bar .nm i { display: block; font-style: normal; color: var(--muted); font-size: 13px; }
+  .bar .track { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; }
+  .bar .track i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+  .bar .val { text-align: right; font-variant-numeric: tabular-nums; }
+  .log { list-style: none; margin: 0; padding: 0; }
+  .log li { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .log li:first-child { border-top: 0; padding-top: 0; }
+  .log img { width: 120px; height: 80px; object-fit: cover; border-radius: 8px; flex: none; }
+  @media (max-width: 480px) { .log img { width: 88px; height: 66px; } }
+</style>
+</head>
+<body>
+<header>
+  <b>Bucks</b>
+  <nav>
+    <a href="/">Map</a>
+    <a href="/tonight">Tonight</a>
+    <a href="/review">Review</a>
+    <a href="/journal">Journal</a>
+  </nav>
+</header>
+<main id="main"><p class="note">Reading the sightings…</p></main>
+<script>
+${registerSnippet()}
+${BROWSER}
+</script>
+</body>
+</html>`;
+}

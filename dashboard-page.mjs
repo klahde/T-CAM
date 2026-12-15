@@ -399,6 +399,8 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
               margin: 0 -18px 10px; padding: 10px 18px;
               background: var(--glass); border-bottom: 1px solid var(--line);
               backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+  /* No room for it on a phone; the Camp report links there too. */
+  @media (max-width: 520px) { #bucksLink { display: none; } }
   .drawhead h2 { margin: 0; font-size: 15px; }
   .drawhead button { border: none; background: none; color: var(--muted);
                      font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; }
@@ -421,6 +423,7 @@ ${mapMarkup}
     <select id="groundSel" hidden title="Which ground to look at"></select>
     <a class="tonight first" id="tonightLink" href="/tonight" hidden>Tonight &rarr;</a>
     <a class="tonight" id="journalLink" href="/journal" hidden>Journal</a>
+    <a class="tonight" id="bucksLink" href="/bucks" hidden>Bucks</a>
     <button id="drawerBtn" type="button">Camp report</button>
   </div>
 </div>
@@ -708,6 +711,8 @@ const tonightLink = document.getElementById('tonightLink');
 if (D.live && tonightLink) tonightLink.hidden = false;
 const journalLink = document.getElementById('journalLink');
 if (D.live && journalLink) journalLink.hidden = false;
+const bucksLink = document.getElementById('bucksLink');
+if (D.live && bucksLink) bucksLink.hidden = false;
 
 // ---- lightbox ---------------------------------------------------------
 // Click a photo and it expands over the page; the arrows, the arrow keys, or

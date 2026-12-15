@@ -236,9 +236,9 @@ export function individualsFor(db, { minSightings = MIN_SIGHTINGS,
   }
 
   const cams = db.prepare(`
-    SELECT id, name, lat, lng, weather_location_id AS loc FROM cameras
-    WHERE lat IS NOT NULL AND lng IS NOT NULL
-  `).all();
+    SELECT id, name, COALESCE(placed_lat, lat) AS lat, COALESCE(placed_lng, lng) AS lng,
+           weather_location_id AS loc FROM cameras
+  `).all().filter(c => c.lat !== null && c.lng !== null);
   const byCam = new Map(cams.map(c => [c.id, c]));
 
   // Hours per camera, tagged with their light band and carrying the pressure.
