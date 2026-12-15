@@ -27,6 +27,28 @@ test('out-of-range alternate GPS values are rejected', () => {
   assert.equal(r.lng, null);
 });
 
+test('newer camera GPS lastFix degree fields are normalized', () => {
+  const r = cameraSummary({
+    id: 'new-model',
+    config: { name: 'Oak Flat' },
+    gps: { lastFix: { latDeg: 12.5, lonDeg: 34.5, dateTime: '2026-08-20T12:00:00.000Z' } },
+    status: {},
+  });
+  assert.equal(r.lat, 12.5);
+  assert.equal(r.lng, 34.5);
+  assert.equal(r.gpsFix, '2026-08-20T12:00:00.000Z');
+});
+
+test('out-of-range alternate GPS values are rejected', () => {
+  const r = cameraSummary({
+    id: 'bad-gps',
+    gps: { lastFix: { latDeg: 144.5, lonDeg: 34.5 } },
+    status: {},
+  });
+  assert.equal(r.lat, null);
+  assert.equal(r.lng, null);
+});
+
 test('location comes out as [longitude, latitude], not transposed', () => {
   const r = cameraSummary(FLEX_M);
   // SpyPoint sends a GeoJSON Point, whose array is [lng, lat]. Reading it the
