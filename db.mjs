@@ -923,6 +923,9 @@ export function openDb(dir = '.', file = DB_FILE) {
   // Write-ahead logging so a reader (the dashboard) is never blocked by the
   // writer (a sync in progress); foreign keys are off by default in SQLite and
   // have to be asked for explicitly or the REFERENCES above are decorative.
+  // Waiting comes first: a sync can now run while somebody is tagging, and the
+  // default is to fail the instant another process is mid-write.
+  db.exec('PRAGMA busy_timeout = 10000;');
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   migrate(db);

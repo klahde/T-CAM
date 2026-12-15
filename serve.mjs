@@ -316,7 +316,9 @@ export async function buildState(db, out) {
   const stands = standsForClient(db);
   const markers = allMarkers(db);
   const fields = allFields(db);
-  return { generatedAt: new Date().toISOString(), cameras, photos, stands, markers,
+  // Every sync stamps each camera's day, so the newest stamp is the last sync.
+  const syncedAt = db.prepare('SELECT MAX(observed_at) at FROM camera_days').get().at;
+  return { generatedAt: new Date().toISOString(), syncedAt, cameras, photos, stands, markers,
            fields, plan, counts: counts(db) };
 }
 
@@ -739,7 +741,7 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
         const s = await buildState(db, out);
         return send(res, 200, 'text/html; charset=utf-8',
-          dashboardHtml(s.cameras, s.photos, s.generatedAt, s.plan, s.stands, true, s.markers,
+          dashboardHtml(s.cameras, s.photos, s.syncedAt, s.plan, s.stands, true, s.markers,
                         sourceDescriptors({ proxied: true }), s.fields));
       }
       // The review screen. A separate page from the dashboard on purpose: this

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { createServer, cameraFromRow, recentPhotos } from '../serve.mjs';
-import { openDb, upsertCamera, upsertPhoto, addDetection, upsertProperty } from '../db.mjs';
+import { openDb, recordCameraDay, upsertCamera, upsertPhoto, addDetection, upsertProperty } from '../db.mjs';
 import { PROVIDERS } from '../providers/index.mjs';
 import { FLEX_M } from '../fixtures/cameras.js';
 
@@ -133,6 +133,23 @@ test('the state endpoint carries everything the page needs in one call', async t
   assert.equal(s.counts.cameras, 1);
   assert.equal(s.counts.detections, 2);
   assert.ok(Date.parse(s.generatedAt), 'stamped with when it was built');
+});
+
+test('the page says when the cameras were last asked, not when it was opened', async t => {
+  const { get, out } = await serving(t);
+  const stamp = async () => (await (await get('/')).text()).match(/"generatedAt":(null|"[^"]*")/)[1];
+  assert.equal(await stamp(), 'null', 'a store no sync has touched says so');
+  const db = openDb(out);
+  recordCameraDay(db, { cameraId: db.prepare('SELECT id FROM cameras').get().id, day: '2026-08-21',
+    state: 'live', observedAt: '2026-08-21T17:00:00.000Z' });
+  db.close();
+  assert.equal(await stamp(), '"2026-08-21T17:00:00.000Z"');
+});
+
+test('a write waits for another program instead of failing at once', () => {
+  // A scheduled sync and somebody tagging are two processes on one file.
+  const db = openDb(fs.mkdtempSync(path.join(os.tmpdir(), 'trailcam-busy-')));
+  assert.ok(db.prepare('PRAGMA busy_timeout').get().timeout >= 5000);
 });
 
 test('health reports the store contents', async t => {

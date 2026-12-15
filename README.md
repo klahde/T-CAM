@@ -34,6 +34,20 @@ The saved login lives in `.credentials.xml`, encrypted with Windows DPAPI so
 only your Windows account on that machine can read it. It never leaves the PC
 and is gitignored. Delete it to be asked again.
 
+### Every day, by itself
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Sync-TrailCam.ps1 -Install
+```
+
+That sets up a Windows scheduled task for 12:30 PM (`-At 18:00` for another
+time, `-Remove` to stop). It matters more than it sounds: whether a camera was
+working is recorded only on days a sync runs, a missed day cannot be filled in
+later, and every activity rate is divided by those days. A PC that was asleep
+syncs when it wakes. It needs the saved login above and you signed in to
+Windows; a locked screen is fine. Results go to `spypoint-data\daily-sync.log`,
+and the top of the map says when the last sync was.
+
 ## Quick start (manual)
 
 This is several modules now, not the single file it started as, so clone it

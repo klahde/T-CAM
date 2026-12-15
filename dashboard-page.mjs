@@ -465,7 +465,9 @@ const daysBetween = (a, b) => {
 
 document.getElementById('sub').textContent =
   D.cameras.length + ' camera' + (D.cameras.length === 1 ? '' : 's') +
-  ' \u00b7 synced ' + new Date(D.generatedAt).toLocaleString();
+  // When the cameras were last asked, not when this page was opened: it is the
+  // only sign that a daily sync has quietly stopped.
+  (D.generatedAt ? ' \u00b7 synced ' + new Date(D.generatedAt).toLocaleString() : ' \u00b7 not synced yet');
 // Photo quota is metered PER CAMERA. This line used to print whichever
 // camera came back first and label it "the plan", which is precisely
 // backwards: the camera worth naming is the one that has stopped sending,
