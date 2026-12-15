@@ -79,6 +79,8 @@ import { reviewHtml } from './review-page.mjs';
 import { tonightHtml } from './tonight-page.mjs';
 import { journalHtml } from './journal-page.mjs';
 import { bucksHtml } from './bucks-page.mjs';
+import { importHtml } from './import-page.mjs';
+import { findCards, scanCard, whoseCard, planImport, runImport } from './card-import.mjs';
 import { buckList, buckProfile, updateBuck } from './bucks.mjs';
 import { swSource, manifest, iconSvg } from './offline.mjs';
 import {
@@ -209,7 +211,7 @@ export function photoForClient(p) {
     file: p.file_path
       ? `/photos/${encodeURI(p.file_path.split(path.sep).join('/'))}` : null,
     url: p.url ?? null,
-    downloaded: !!p.downloaded_at,
+    downloaded: !!p.file_path,          // downloaded_at is never written
     location: Number.isFinite(p.location_lat) && Number.isFinite(p.location_lng)
       ? { lat: p.location_lat, lng: p.location_lng, source: p.location_source, at: p.location_at }
       : null,
@@ -317,7 +319,7 @@ export async function buildState(db, out) {
   const markers = allMarkers(db);
   const fields = allFields(db);
   // Every sync stamps each camera's day, so the newest stamp is the last sync.
-  const syncedAt = db.prepare('SELECT MAX(observed_at) at FROM camera_days').get().at;
+  const syncedAt = db.prepare('SELECT MAX(observed_at) at FROM camera_days WHERE source IS NULL').get().at;
   return { generatedAt: new Date().toISOString(), syncedAt, cameras, photos, stands, markers,
            fields, plan, counts: counts(db) };
 }
@@ -735,6 +737,9 @@ export function createServer({ out = OPT.out } = {}) {
   const radarIndex = makeIndexCache();
   const radarTiles = makeTileCache();
 
+  // One card at a time: the last one checked, and the import that is running.
+  let checked = null, cardJob = { running: false };
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
     try {
@@ -771,6 +776,63 @@ export function createServer({ out = OPT.out } = {}) {
       // The season, and what it is entitled to claim from it.
       if (req.method === 'GET' && (url.pathname === '/bucks' || url.pathname === '/bucks/')) {
         return send(res, 200, 'text/html; charset=utf-8', bucksHtml());
+      }
+      if (req.method === 'GET' && url.pathname === '/import') {
+        return send(res, 200, 'text/html; charset=utf-8', importHtml());
+      }
+      if (url.pathname === '/api/cards' || url.pathname.startsWith('/api/cards/')) {
+        // These read folders named by the caller, so they answer only this
+        // computer, under its own name, and never a form on another website.
+        const here = /^(::1|(::ffff:)?127\.0\.0\.1)$/.test(req.socket.remoteAddress ?? '')
+          && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname)
+          && (req.method === 'GET' || /^application\/json\b/.test(req.headers['content-type'] ?? ''));
+        if (!here) return sendJson(res, 403, { error: 'a card can be loaded only on the computer TrailCam runs on' });
+
+        if (req.method === 'GET' && url.pathname === '/api/cards') {
+          return sendJson(res, 200, { cards: await findCards(), cameras: db.prepare('SELECT id, name FROM cameras ORDER BY name').all() });
+        }
+        if (req.method === 'GET' && url.pathname === '/api/cards/job') return sendJson(res, 200, cardJob);
+        if (req.method === 'POST' && url.pathname === '/api/cards/check') {
+          const b = await readJson(req);
+          if (cardJob.running) return sendJson(res, 409, { error: 'a card is being imported already' });
+          checked = null;
+          let scan;
+          try { scan = await scanCard(String(b.path ?? '')); } catch (err) {
+            return sendJson(res, 400, { error: err.code === 'ENOENT' || err.code === 'ENOTDIR'
+              ? 'there is no folder there' : 'the card could not be read (' + (err.code ?? err.message) + ')' });
+          }
+          if (!scan.files.length) return sendJson(res, 400, { error: 'there are no photos in there' });
+          const [best] = whoseCard(db, scan.files);
+          const cameraId = b.cameraId ?? (best?.shared ? best.id : null);
+          if (!cameraId) return sendJson(res, 200, { found: scan.files.length, cameraId: null });
+          try {
+            const plan = planImport(db, cameraId, scan);
+            checked = { token: crypto.randomUUID(), plan };
+            return sendJson(res, 200, { ...plan.summary, token: checked.token });
+          } catch (err) { return sendJson(res, 400, { error: err.message }); }
+        }
+        if (req.method === 'POST' && url.pathname === '/api/cards/import') {
+          const b = await readJson(req);
+          if (cardJob.running) return sendJson(res, 409, { error: 'a card is being imported already' });
+          if (!checked || checked.token !== b.token) return sendJson(res, 409, { error: 'check the card again first' });
+          const { plan } = checked;
+          if (plan.summary.looksLike) return sendJson(res, 409, { error: 'this card belongs to ' + plan.summary.looksLike.name });
+          checked = null;
+          const job = cardJob = { running: true, done: 0, total: 0 };
+          (async () => {
+            try {
+              // A copy of the store first: this is the largest change it ever sees.
+              const dir = path.join(out, 'backups');
+              fs.mkdirSync(dir, { recursive: true });
+              db.prepare('VACUUM INTO ?').run(path.join(dir, 'before-card-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db'));
+              job.result = await runImport(db, out, plan, { answers: b.answers ?? {},
+                onProgress: (n, of) => { job.done = n; job.total = of; } });
+            } catch (err) { job.error = err.message; }
+            job.running = false;
+          })();
+          return sendJson(res, 202, { started: true });
+        }
+        return sendJson(res, 404, { error: 'not found' });
       }
       if (req.method === 'GET' && (url.pathname === '/journal' || url.pathname === '/journal/')) {
         return send(res, 200, 'text/html; charset=utf-8', journalHtml());

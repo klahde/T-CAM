@@ -63,7 +63,7 @@ Rules for anything added from here:
 | **Cameras without GPS count in the analyses** — stand evidence and the per-buck moon and barometer test now use the pin you placed | `test/bucks.test.js`. They had skipped any camera whose only position was set by hand |
 | **Deer activity filters** (map, Tools → Ground; `activity.mjs`, `/api/activity`) — by buck, the camera's own buck/doe guesses, dates or season, seven time chunks or any pair of hours, and one condition. Visit counts under each pin, circle area is the rate | Driven in headless Chrome at desktop and phone width on a made-up season. Not built: more than one weather condition at once, day of week, moon, doe filter on your own tags (the review screen does not record doe) |
 | **Board and map count visits, over watched days only** — a burst is one; a sighting on a day with no record of the camera being live is counted but kept out of the rate | `test/activity.test.js`. Before 2026-12-15 those were divided by other days' hours, which inflated every rate for a camera with photos older than its first `camera_days` row |
-| **Daily sync** (`Sync-TrailCam.ps1`) — a Windows scheduled task at 12:30 PM that runs the sync and the planner with nobody there, catches up after sleep, retries a bad connection three times and a refused login never. SQLite now waits 10 s for another writer, and the map's "synced" time is the last sync rather than the page load | Installed and started through Task Scheduler with the server open: result 0, camera days stamped, plan rewritten. The no-saved-login path run in an empty folder. Not exercised: a real refused login, waking from sleep |
+| **Daily sync** (`Sync-TrailCam.ps1`) — a Windows scheduled task at 12:30 and 5:30 PM that runs the sync and the planner with nobody there, catches up after sleep, retries a bad connection three times and a refused login never. SQLite now waits 10 s for another writer, and the map's "synced" time is the last sync rather than the page load | Installed and started through Task Scheduler with the server open: result 0, camera days stamped, plan rewritten. The no-saved-login path run in an empty folder. Not exercised: a real refused login, waking from sleep |
 | **Wind history** — which winds blow during season, and what each stand is worth | Live: 9,751 huntable hours across 7 seasons at the property |
 | **Walk-in routes** — draw the approach, judged against the wind like a stand | Browser-verified end to end; geometry checked against hand-reasoned cases |
 | **Collar ingest** (`calibrate-planner.mjs`) — reads a published GPS dataset | Verified against a fixture with a planted effect; **awaiting the real file** |
@@ -355,13 +355,31 @@ photo is recent or that its camera has not moved since.
   was TAKEN (`cameraWhere()`), even if the camera has been re-pinned since. A pin
   replaced within 24 hours counts as a correction, not a move.
 - Weather for old dates is fetched by the next sync, back to the oldest photo.
-- **Not built: there is no card importer.** It has to match camera to card, take
-  the time from EXIF (and allow for a clock that reset when the battery died),
-  skip pictures already sent, and put `camera_days` right: a day recorded silent
-  or quota-dark was in truth watched if the card shows the camera running.
-  Until that last part, card visits count but stay out of every rate.
+- **The card importer** (`card-import.mjs`, `/import`) matches a card to its
+  camera by file number and second, skips what was sent, and holds photos whose
+  clock went back, read the future, or predates the camera. It marks
+  `camera_days` live with `source = 'card'` for days with photos and for quiet
+  runs of up to 7 days between them, never past a longer gap and never over a day
+  a sync called live. A photo that later arrives by air is recognised
+  (`cardTwin`). **It has only met made-up cards:** the folder layout and file
+  names of a real FLEX-M / FLEX-M2 card are assumed from what the cloud reports.
+  A photo that was sent keeps its small copy; the card's larger one is not taken.
 - Activity is kept per camera. One re-hung elsewhere takes its history with it
   on the map, to its new pin.
+
+## SpyPoint's times were six hours off until 2026-12-15
+
+`originDate` and `lastUpdate` end in Z and are not UTC: they are the camera's own
+clock. All 116 stored photos matched the clock in their own EXIF to the second,
+with the offset beside it. Everything keyed on an hour (weather, sun, dusk, hour
+charts, the day a late evening belongs to) was wrong by the offset. Now
+`camera-clock.mjs` converts them, using the file's own offset where there is one;
+migration 24 corrected what was stored. `date` on the same document IS UTC. Paging
+still uses the raw stamp (`photoCursor`), because the vendor compares in its terms.
+
+The same day: `groupVisits` used to delete every visit on every sync, with its
+reviewed mark, notes and review log. Visits now keep their row. One that gains an
+unseen photo goes back in the queue with its notes.
 
 ## Photos on the card cannot be fetched remotely — settled 2026-09-08
 

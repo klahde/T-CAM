@@ -11,6 +11,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { clockToUtc } from '../camera-clock.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -183,7 +184,7 @@ test('a full sync lands cameras, photos and detections in the database', async t
   assert.equal(photos.length, 3);
   assert.equal(photos[0].id, 'spypoint:p1');
   assert.equal(photos[0].camera_id, 'spypoint:cam1', 'photo attached to its camera');
-  assert.equal(photos[0].hour_utc, '2026-08-21T07:00:00Z', 'hour key set for the weather join');
+  assert.equal(photos[0].hour_utc, clockToUtc('2026-08-21T07:00:00').replace('.000Z', 'Z'), 'hour key set for the weather join');
   assert.ok(photos[0].file_path, 'a downloaded file is recorded');
   // The SHAPE of that path is the contract, not just its presence — the first
   // real photos arrived with a photos/ prefix here, every consumer prepended

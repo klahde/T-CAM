@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { clockToUtc } from '../camera-clock.mjs';
 import { PROVIDERS, getProvider, providerIds, usableProviders, credentialsFor }
   from '../providers/index.mjs';
 import { cameraSummary } from '../spypoint-sync.mjs';
@@ -86,7 +87,7 @@ test('the extracted SpyPoint provider still produces the pre-refactor output', (
     photoLimit: 100,
     cycleStart: '2025-11-01T00:00:00.000Z',
     cycleEnd: '2025-11-30T23:59:59.999Z',
-    lastSeen: '2025-11-28T15:00:42.000Z',
+    lastSeen: clockToUtc('2025-11-28T15:00:42.000Z'),
   });
 
   // The sync's re-export must stay wired to the provider, not drift into a
@@ -94,7 +95,7 @@ test('the extracted SpyPoint provider still produces the pre-refactor output', (
   assert.equal(cameraSummary, sp.normalizeCamera,
     'spypoint-sync re-exports the provider function rather than duplicating it');
 
-  assert.equal(sp.photoDate(PHOTO), '2025-11-27T22:14:03.000Z');
+  assert.equal(sp.photoDate(PHOTO), clockToUtc('2025-11-27T22:14:03.000Z'));
   assert.equal(sp.photoUrl(PHOTO, 'large'), 'https://example-cdn.invalid/lg/photo.jpg');
   assert.equal(sp.photoUrl(PHOTO, 'small'), 'https://example-cdn.invalid/sm/photo.jpg');
   assert.equal(sp.photoId(PHOTO), 'dddddddddddddddddddddddd');

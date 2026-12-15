@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { clockToUtc } from '../camera-clock.mjs';
 import {
   cameraSummary, fmtLoc, fmtPct, daysSince, photoDate, photoUrl, healthOf, dashboardHtml,
 } from '../spypoint-sync.mjs';
@@ -138,7 +139,7 @@ test('remaining camera fields are picked up', () => {
   assert.equal(r.plan, 'Free');
   assert.equal(r.photoCount, 0);
   assert.equal(r.photoLimit, 100);
-  assert.equal(r.lastSeen, '2025-11-28T15:00:42.000Z');
+  assert.equal(r.lastSeen, clockToUtc('2025-11-28T15:00:42.000Z'));
 });
 
 test('a differently shaped camera still resolves through the fallbacks', () => {
@@ -186,7 +187,7 @@ test('health escalates on staleness and low battery, keeping the worst', () => {
 });
 
 test('photo helpers read dates and build URLs, with size fallback', () => {
-  assert.equal(photoDate(PHOTO), '2025-11-27T22:14:03.000Z');
+  assert.equal(photoDate(PHOTO), clockToUtc('2025-11-27T22:14:03.000Z'));
   assert.equal(photoDate({}), null);
   assert.equal(photoUrl(PHOTO, 'large'), 'https://example-cdn.invalid/lg/photo.jpg');
   assert.equal(photoUrl(PHOTO, 'small'), 'https://example-cdn.invalid/sm/photo.jpg');

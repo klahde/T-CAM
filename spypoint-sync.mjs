@@ -40,6 +40,8 @@ import { openDb, upsertCamera, upsertPhoto, addDetection, counts, groupVisits,
 } from './db.mjs';
 import { scanField, disagreement } from './cropseason.mjs';
 import { cameraDayRow } from './camera-days.mjs';
+import { readExif } from './camera-clock.mjs';
+import { cardTwin } from './card-import.mjs';
 import { shapeLines, blanksFor, blankLines } from './camera-shape.mjs';
 import { updateVisitHeadings } from './travel.mjs';
 import { quotaOf, quotaLine } from './quota.mjs';
@@ -451,8 +453,9 @@ async function main() {
       if (photos.length === 0) break;
       let oldest = null;
       for (const p of photos) {
-        const d = provider.photoDate(p);
-        if (d && (oldest === null || Date.parse(d) < Date.parse(oldest))) oldest = d;
+        let d = provider.photoDate(p);
+        const cursor = provider.photoCursor?.(p) ?? d;
+        if (cursor && (oldest === null || Date.parse(cursor) < Date.parse(oldest))) oldest = cursor;
         const id = provider.photoId(p);
         if (!id || seen.has(id)) continue;
         const url = provider.photoUrl(p, OPT.size);
@@ -476,7 +479,10 @@ async function main() {
           log(`  [dry] ${cam.name}  ${id}  ${d ?? 'date?'}`);
         } else {
           try {
-            await download(url, path.join(OPT.out, 'photos', ...rel.split('/')));
+            const file = path.join(OPT.out, 'photos', ...rel.split('/'));
+            await download(url, file);
+            // The file knows its own clock's offset; until now this was a guess.
+            d = provider.photoDate(p, readExif(await fs.readFile(file)).offset);
           } catch (err) {
             warn(`  ${cam.name}: download failed for ${id} (${err.message}) — will retry next run`);
             continue;
@@ -486,7 +492,8 @@ async function main() {
         const tags = provider.photoTags(p);
         if (db) {
           try {
-            const stored = upsertPhoto(db, {
+            // Already here from the card? Then this is a smaller copy of it.
+            const stored = cardTwin(db, `${provider.id}:${cam.id}`, d, p.originName) ?? upsertPhoto(db, {
               provider: provider.id, cameraId: cam.id, nativeId: id,
               takenAt: d, filePath: OPT.dryRun ? null : rel, url, raw: p,
             });

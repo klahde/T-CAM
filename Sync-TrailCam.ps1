@@ -1,9 +1,12 @@
 # Sync-TrailCam.ps1 - the sync on its own, with nobody at the keyboard.
 #
 #   .\Sync-TrailCam.ps1                      sync once, now
-#   .\Sync-TrailCam.ps1 -Install             do that every day at 12:30 PM
+#   .\Sync-TrailCam.ps1 -Install             do that every day at 12:30 and 5:30 PM
 #   .\Sync-TrailCam.ps1 -Install -At 18:00   at another time
 #   .\Sync-TrailCam.ps1 -Remove              stop doing it
+#
+# Why twice: the cameras check in around 5 PM, so the later run has that day's
+# news. The earlier one is for a PC that is off in the evening.
 #
 # Why daily: TrailCam learns whether a camera was working only on days it asks.
 # A day nobody asked about cannot be filled in later, and every activity rate
@@ -15,7 +18,7 @@
 #
 # What happened is written to spypoint-data\daily-sync.log.
 
-param([switch]$Install, [switch]$Remove, [string]$At = '12:30')
+param([switch]$Install, [switch]$Remove, [string[]]$At = @('12:30', '17:30'))
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -41,7 +44,7 @@ if ($Install) {
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew `
         -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -Force `
-        -Trigger (New-ScheduledTaskTrigger -Daily -At $At) `
+        -Trigger @($At | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }) `
         -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited) `
         -Description 'Fetches new trail camera photos, camera status and weather.' | Out-Null
     $next = (Get-ScheduledTaskInfo -TaskName $taskName).NextRunTime

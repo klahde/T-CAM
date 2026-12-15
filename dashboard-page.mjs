@@ -441,7 +441,7 @@ ${mapMarkup}
   <div id="windArea"></div>
   <h2 class="section">Review photos <a class="reviewlink" id="reviewLink" href="/review">tag what is in them &rarr;</a></h2>
   <div id="reviewArea"></div>
-  <h2 class="section">Cameras</h2>
+  <h2 class="section">Cameras <a class="reviewlink" id="importLink" href="/import">load an SD card &rarr;</a></h2>
   <div class="grid" id="cards"></div>
   <h2 class="section">Recent photos</h2>
   <div id="photoArea"></div>

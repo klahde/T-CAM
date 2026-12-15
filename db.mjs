@@ -22,6 +22,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
+import { clockToUtc } from './camera-clock.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -864,6 +865,38 @@ const MIGRATIONS = [
         'rain_in', 'snowfall_in', 'weather_code']) {
         db.exec(`ALTER TABLE weather_hours ADD COLUMN ${c} REAL`);
       }
+    },
+  },
+  {
+    version: 24,
+    name: 'camera clocks were stored as UTC; where a camera day came from',
+    up: db => {
+      // See camera-clock.mjs. Only a stamp still equal to the vendor's own is
+      // touched, so nothing already right can be shifted.
+      const shift = db.prepare(`UPDATE photos SET taken_at = ?, hour_utc = ?,
+        location_at = CASE WHEN location_at IS NULL THEN NULL ELSE ? END WHERE id = ?`);
+      const forget = db.prepare('DELETE FROM photo_environment WHERE photo_id = ?');
+      for (const p of db.prepare(`SELECT id, taken_at FROM photos WHERE id LIKE 'spypoint:%'
+        AND taken_at IS NOT NULL AND taken_at = json_extract(raw, '$.originDate')`).all()) {
+        const at = clockToUtc(p.taken_at);
+        if (!at) continue;
+        shift.run(at, hourKey(at), at, p.id);
+        forget.run(p.id);               // its weather window was the wrong one
+      }
+      db.exec(`UPDATE visits SET
+        started_at = COALESCE((SELECT MIN(taken_at) FROM photos WHERE visit_id = visits.id), started_at),
+        ended_at = COALESCE((SELECT MAX(taken_at) FROM photos WHERE visit_id = visits.id), ended_at)`);
+      for (const t of ['cameras', 'camera_days']) {
+        const key = t === 'cameras' ? 'id' : 'camera_id';
+        const set = db.prepare(`UPDATE ${t} SET last_seen = ? WHERE rowid = ?`);
+        for (const r of db.prepare(`SELECT rowid AS n, last_seen FROM ${t}
+          WHERE ${key} LIKE 'spypoint:%' AND last_seen IS NOT NULL`).all()) {
+          const at = clockToUtc(r.last_seen);
+          if (at) set.run(at, r.n);
+        }
+      }
+      // 'card' when an SD card, not a sync, showed the camera was running.
+      db.exec('ALTER TABLE camera_days ADD COLUMN source TEXT');
     },
   },
 ];
@@ -1946,6 +1979,11 @@ export const VISIT_GAP_SECONDS = 300;
  * brings in photos that fall between existing ones — which happens routinely,
  * because a download can fail and be retried on the next run.
  *
+ * What a person did to a visit survives it. Until 2026-12-15 every sync deleted
+ * all visits and made new ones, and the reviewed marks, the notes and the review
+ * log went with them. A visit now keeps its row. One that gains a photo nobody
+ * has seen goes back in the queue, with its notes.
+ *
  * Photos with no timestamp are left ungrouped rather than guessed into a visit.
  * A photo with an unknown time cannot be known to belong with its neighbours,
  * and quietly attaching it would put an animal at a time it may not have been
@@ -1958,37 +1996,55 @@ export function groupVisits(db, { gapSeconds = VISIT_GAP_SECONDS } = {}) {
   const cameras = db.prepare('SELECT id FROM cameras').all();
   db.exec('BEGIN');
   try {
-    // Rebuilt rather than appended to, so regrouping after a partial sync gives
-    // the same answer as grouping the whole set at once.
-    db.exec('UPDATE photos SET visit_id = NULL;');
-    db.exec('DELETE FROM visits;');
+    const before = new Map(db.prepare('SELECT id, reviewed_at, notes FROM visits').all().map(v => [v.id, v]));
+    const kept = new Set();
+    const add = db.prepare('INSERT INTO visits (camera_id, started_at, ended_at, photo_count) VALUES (?,?,?,0)');
+    const save = db.prepare(`UPDATE visits SET camera_id = ?, started_at = ?, ended_at = ?,
+      photo_count = ?, reviewed_at = ?, notes = ? WHERE id = ?`);
+    const join = db.prepare('UPDATE photos SET visit_id = ? WHERE id = ?');
+    const moveLog = db.prepare('UPDATE review_audit SET visit_id = ? WHERE visit_id = ?');
 
     for (const cam of cameras) {
       const photos = db.prepare(`
-        SELECT id, taken_at FROM photos
+        SELECT id, taken_at, visit_id FROM photos
         WHERE camera_id = ? AND taken_at IS NOT NULL
         ORDER BY taken_at
       `).all(cam.id);
 
-      let current = null;
+      const groups = [];
+      let lastMs = null;
       for (const p of photos) {
         const t = new Date(p.taken_at).getTime();
         if (!Number.isFinite(t)) { ungrouped++; continue; }
-        if (!current || t - current.lastMs > gapMs) {
-          const info = db.prepare(`
-            INSERT INTO visits (camera_id, started_at, ended_at, photo_count)
-            VALUES (?, ?, ?, 0)
-          `).run(cam.id, p.taken_at, p.taken_at);
-          current = { id: Number(info.lastInsertRowid), lastMs: t, count: 0 };
-          visits++;
-        }
-        db.prepare('UPDATE photos SET visit_id = ? WHERE id = ?').run(current.id, p.id);
-        current.lastMs = t;
-        current.count++;
+        if (lastMs === null || t - lastMs > gapMs) groups.push([]);
+        groups[groups.length - 1].push(p);
+        lastMs = t;
         grouped++;
-        db.prepare('UPDATE visits SET ended_at = ?, photo_count = ? WHERE id = ?')
-          .run(p.taken_at, current.count, current.id);
       }
+
+      for (const g of groups) {
+        const was = [...new Set(g.map(p => p.visit_id))].map(id => before.get(id)).filter(Boolean);
+        const row = was.find(v => !kept.has(v.id));
+        const first = g[0].taken_at, last = g[g.length - 1].taken_at;
+        const id = row?.id ?? Number(add.run(cam.id, first, last).lastInsertRowid);
+        kept.add(id);
+        const seen = g.every(p => before.get(p.visit_id)?.reviewed_at);
+        save.run(cam.id, first, last, g.length,
+          seen ? was.map(v => v.reviewed_at).sort().pop() : null,
+          [...new Set(was.map(v => v.notes).filter(Boolean))].join('\n') || null, id);
+        for (const p of g) if (p.visit_id !== id) join.run(id, p.id);
+        visits++;
+      }
+    }
+    // Two visits a late photo has joined into one: the spare row goes, its log
+    // entries follow the photos.
+    for (const id of before.keys()) {
+      if (kept.has(id)) continue;
+      const heir = db.prepare('SELECT id FROM visits WHERE id IN (SELECT visit_id FROM photos) AND camera_id = '
+        + '(SELECT camera_id FROM visits WHERE id = ?) AND started_at <= (SELECT started_at FROM visits WHERE id = ?) '
+        + 'ORDER BY started_at DESC LIMIT 1').get(id, id)?.id;
+      if (heir) moveLog.run(heir, id);
+      db.prepare('DELETE FROM visits WHERE id = ?').run(id);
     }
     ungrouped += db.prepare(
       'SELECT COUNT(*) n FROM photos WHERE taken_at IS NULL').get().n;

@@ -9,6 +9,8 @@
  * loudly rather than fed a guess.
  */
 
+import { clockToUtc } from '../camera-clock.mjs';
+
 // Overridable so the sync can be exercised end to end against a local stand-in
 // server in the tests. Nothing in normal use sets this.
 const API = process.env.SPYPOINT_API_BASE || 'https://restapi.spypoint.com/api/v3';
@@ -180,12 +182,14 @@ function cameraSummary(cam) {
     // document seen so far; it stands in only if the primary is missing.
     cycleStart: sub?.startDateBillingCycle ?? null,
     cycleEnd: sub?.endDateBillingCycle ?? sub?.monthEndBillingCycle ?? null,
-    lastSeen: st.lastUpdate
+    lastSeen: clockToUtc(st.lastUpdate)
       ?? findFirst(cam, /last.?(update|sync|comm|photo)/i, v => typeof v === 'string')?.value ?? null,
   };
 }
 
-const DATE_KEYS = ['originDate', 'date', 'createDate', 'creationDate', 'dateTime'];
+// originDate is the camera's clock wearing a false Z (camera-clock.mjs); the
+// rest are the server's own stamps and mean what they say.
+const DATE_KEYS = ['date', 'createDate', 'creationDate', 'dateTime'];
 
 export default {
   id: 'spypoint',
@@ -230,13 +234,22 @@ export default {
 
   normalizeCamera: cameraSummary,
 
-  photoDate(p) {
+  /** When it was taken. `offset` is the one in the photo's own file, if known. */
+  photoDate(p, offset = null) {
+    const taken = clockToUtc(p?.originDate, offset);
+    if (taken) return taken;
     for (const k of DATE_KEYS) {
       if (typeof p?.[k] === 'string' && !Number.isNaN(Date.parse(p[k]))) return p[k];
     }
     const hit = findFirst(p, /date|time/i,
       v => typeof v === 'string' && !Number.isNaN(Date.parse(v)));
     return hit?.value ?? null;
+  },
+
+  /** The stamp `photos()` pages by: the vendor's own, in the vendor's terms. */
+  photoCursor(p) {
+    return typeof p?.originDate === 'string' && !Number.isNaN(Date.parse(p.originDate))
+      ? p.originDate : this.photoDate(p);
   },
 
   photoUrl(p, prefer = 'large') {

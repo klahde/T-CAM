@@ -40,8 +40,8 @@ and is gitignored. Delete it to be asked again.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Sync-TrailCam.ps1 -Install
 ```
 
-That sets up a Windows scheduled task for 12:30 PM (`-At 18:00` for another
-time, `-Remove` to stop). It matters more than it sounds: whether a camera was
+That sets up a Windows scheduled task for 12:30 and 5:30 PM (`-At 18:00` for
+another time, `-Remove` to stop). It matters more than it sounds: whether a camera was
 working is recorded only on days a sync runs, a missed day cannot be filled in
 later, and every activity rate is divided by those days. A PC that was asleep
 syncs when it wakes. It needs the saved login above and you signed in to
@@ -867,6 +867,27 @@ never transmitted later, and there is no remote way to list or fetch a card —
 the camera's command set is take a photo, take a video, format the card,
 update firmware, refresh GPS or status, factory reset. The count is the only
 thing that says whether the walk is worth it.
+
+## Loading an SD card
+
+Open the camp report and click **load an SD card** beside *Cameras*, with the
+card in this computer (a folder you copied a card into works too). It shows what
+it would do before doing anything:
+
+- **Whose card it is.** Photos that were also sent have the same file number and
+  the same second, so the card names its own camera. Choosing a different camera
+  is refused.
+- **What is new.** Photos already in TrailCam are skipped and keep their tags. A
+  second go at the same card adds nothing.
+- **What it will not guess.** When a battery dies the camera's clock can reset.
+  Those photos are held back; say when the first was taken and the rest follow
+  at the same spacing, or leave them on the card.
+
+The card is only read. The store is copied to `backups` first. A card pulled out
+half way keeps what arrived, and checking it again finishes the job. Videos are
+counted and left alone. Afterwards the new photos wait in Review, the days the
+card proves the camera was running count in the activity rates, and the next sync
+fills in the weather. It works only on the computer TrailCam runs on.
 
 ## Hunt planner
 

@@ -12,6 +12,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { clockToUtc } from '../camera-clock.mjs';
 import { PROVIDERS } from '../providers/index.mjs';
 import { FLEX_M, FLEX_M2 } from '../fixtures/cameras.js';
 import { blanksFor } from '../camera-shape.mjs';
@@ -37,7 +38,7 @@ test('every field of a FLEX-M2 is read', () => {
   assert.equal(row.memSize, 7893);
   assert.equal(row.photoCount, 18);
   assert.equal(row.photoLimit, 100);
-  assert.equal(row.lastSeen, '2026-09-08T09:43:13.000Z');
+  assert.equal(row.lastSeen, clockToUtc('2026-09-08T09:43:13.000Z'));
   assert.equal(row.gpsFix, '2026-09-08T03:12:35.000Z');
 });
 
