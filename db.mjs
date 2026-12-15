@@ -780,6 +780,24 @@ const MIGRATIONS = [
       db.exec('CREATE INDEX detections_species ON detections(species);');
     },
   },
+  {
+    version: 20,
+    name: 'an audit trail for review decisions',
+    up: db => {
+      db.exec(`
+        CREATE TABLE review_audit (
+          id INTEGER PRIMARY KEY,
+          visit_id INTEGER NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
+          reviewed INTEGER NOT NULL CHECK (reviewed IN (0, 1)),
+          changed_at TEXT NOT NULL,
+          source TEXT,
+          user_agent TEXT
+        );
+      `);
+      db.exec('CREATE INDEX review_audit_visit_time ON review_audit(visit_id, changed_at);');
+      db.exec('CREATE INDEX review_audit_time ON review_audit(changed_at);');
+    },
+  },
 ];
 
 export const STAND_TYPES = ['stand', 'tripod', 'ground-blind', 'box-blind', 'saddle', 'other'];
@@ -1696,6 +1714,28 @@ export function allVisits(db, { unreviewed = false, limit = 200, cameraId = null
 
 export const photosForVisit = (db, visitId) =>
   db.prepare('SELECT * FROM photos WHERE visit_id = ? ORDER BY taken_at, id').all(visitId);
+
+/** Record a review-state transition without storing IP addresses or full headers. */
+export function logReviewAction(db, id, { reviewed, source = null, userAgent = null } = {}) {
+  db.prepare(`
+    INSERT INTO review_audit (visit_id, reviewed, changed_at, source, user_agent)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(id, reviewed ? 1 : 0, nowIso(),
+    typeof source === 'string' ? source.slice(0, 160) : null,
+    typeof userAgent === 'string' ? userAgent.slice(0, 240) : null);
+}
+
+/** Recent review changes, newest first. */
+export function recentReviewActions(db, limit = 100) {
+  return db.prepare(`
+    SELECT a.id, a.visit_id, a.reviewed, a.changed_at, a.source, a.user_agent,
+           v.started_at, c.name AS camera_name
+    FROM review_audit a
+    JOIN visits v ON v.id = a.visit_id
+    JOIN cameras c ON c.id = v.camera_id
+    ORDER BY a.id DESC LIMIT ?
+  `).all(Math.max(1, Math.min(500, Number(limit) || 100)));
+}
 
 /** Mark a visit looked at. Passing reviewed:false puts it back in the queue. */
 export function reviewVisit(db, id, { reviewed = true, notes } = {}) {
