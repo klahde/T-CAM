@@ -122,10 +122,10 @@ const fixPoint = fix => {
 export function redactGpsLines(lines, showCoordinates = false) {
   if (showCoordinates) return [...lines];
   return lines.map(line => line
-    .replace(/\\b(lat|lng)\\s+-?\\d+(?:\\.\\d+)?/g, '$1 [hidden]')
-    .replace(/\\bDMS\\s+"[^"]*"\\s*\\/\\s*"[^"]*"/g, 'DMS [hidden]')
-    .replace(/\\bhash\\s+"[^"]+"/g, 'hash [hidden]')
-    .replace(/\\bcell\\s+[-\\d.]+\\.\\.[-\\d.]+,\\s*[-\\d.]+\\.\\.[-\\d.]+/g, 'cell [hidden]')
+    .replace(/\b(lat|lng)\s+-?\d+(?:\.\d+)?/g, '$1 [hidden]')
+    .replace(/\bDMS\s+"[^"]*"\s*\/\s*"[^"]*"/g, 'DMS [hidden]')
+    .replace(/\bhash\s+"[^"]+"/g, 'hash [hidden]')
+    .replace(/\bcell\s+[-\d.]+\.\.[-\d.]+,\s*[-\d.]+\.\.[-\d.]+/g, 'cell [hidden]')
   );
 }
 
