@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dms, geohashCell, cellContains } from '../gps-doctor.mjs';
+import { dms, geohashCell, cellContains, redactGpsLines } from '../gps-doctor.mjs';
 import { openDb, upsertCamera, distanceM } from '../db.mjs';
 import { cameraSummary } from '../providers/spypoint.mjs';
 import { FLEX_M } from '../fixtures/cameras.js';
@@ -245,4 +245,24 @@ test('a trailing flag falls back to the default instead of throwing', () => {
   assert.doesNotMatch(stderr, /ERR_INVALID_ARG_TYPE/);
   assert.match(stderr, /Run a sync first|could not read/,
     'it should explain itself, not throw');
+});
+
+
+test('GPS diagnostics redact coordinates, DMS, and geohashes by default', () => {
+  const lines = [
+    '  [0] 2026-12-15T10:00:00Z lat 45.123, lng -92.456 <- picked',
+    '        DMS "N45 7.3800" / "W92 27.3600" -> lat 45.123000, lng -92.456000',
+    '        hash "c0w3hf" -> cell 45.12..45.13, -92.46..-92.45',
+    'our normalizer picks: NO POSITION',
+  ];
+  const safe = redactGpsLines(lines);
+  assert.equal(safe[0], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
+  assert.equal(safe[1], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
+  assert.equal(safe[2], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
+  assert.equal(safe[3], lines[3]);
+});
+
+test('--show-coordinates preserves the complete GPS diagnostic report', () => {
+  const lines = ['lat 45.123, lng -92.456', 'DMS "N45 7.3800"', 'hash "c0w3hf"'];
+  assert.deepEqual(redactGpsLines(lines, true), lines);
 });
