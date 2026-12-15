@@ -52,6 +52,7 @@ import { CROP_KINDS, CROP_LABELS, COMPASS } from './db.mjs';
 // emitted from the module that measured it rather than retyped as a literal
 // in the page — the same one-definition rule the crop list follows.
 import { MAX_ZOOM as RADAR_MAX_ZOOM } from './radar.mjs';
+import { CHUNKS } from './activity.mjs';
 
 export const mapStyles = `
   .plabel { position: absolute; transform: translate(-50%, -170%); font-size: 11px;
@@ -224,14 +225,30 @@ export const mapStyles = `
      context at z-index 0 — so nothing in here can ever be drawn over it, and a
      bar at top:10px is simply hidden. Same 52px the tool tree uses. */
   #heatbar { position: absolute; left: 50%; top: 52px; transform: translateX(-50%);
-             z-index: 8; display: flex; gap: 8px; align-items: center;
+             z-index: 8; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
+             width: max-content; max-width: min(720px, calc(100% - 16px));
              background: var(--panel); border: 1px solid var(--line);
-             border-radius: 999px; padding: 5px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.3);
+             border-radius: 12px; padding: 8px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.3);
              font: 500 12px/1 ui-sans-serif, system-ui, sans-serif; color: var(--muted); }
   #heatbar select { font: 500 12px/1 ui-sans-serif, system-ui, sans-serif;
                     background: var(--bg); color: var(--ink); border: 1px solid var(--line);
                     border-radius: 6px; padding: 4px 6px; }
-  #heatbar .heatmax { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #heatbar b { color: var(--ink); }
+  #heatbar input[type=date] { font: inherit; background: var(--bg); color: var(--ink);
+                    border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; color-scheme: light dark; }
+  #heatbar .heatmax { flex-basis: 100%; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  #heatbar .grp { display: inline-flex; gap: 6px; align-items: center; }
+  @media (max-width: 520px) {
+    #heatbar { width: calc(100% - 16px); }
+    #heatbar select { flex: 1 1 40%; min-width: 0; font-size: 16px; }
+    #heatbar .grp select, #heatbar .grp input { font-size: 16px; }
+  }
+  /* LAST, and needed: display:flex outranks the hidden attribute, so without
+     this the bar and its custom fields showed while they were off. */
+  #heatbar[hidden], #heatbar .grp[hidden] { display: none; }
+  .heatn { position: absolute; transform: translate(-50%, 11px); white-space: nowrap;
+           pointer-events: none; padding: 2px 6px; border-radius: 4px; color: #fff;
+           background: rgba(20,22,15,.85); font: 600 11px/1.2 ui-sans-serif, system-ui, sans-serif; }
   #heatbar button.x { border: 0; background: none; color: var(--muted); cursor: pointer;
                       font-size: 15px; line-height: 1; padding: 0 2px; }
   .stand.sel { outline: 3px solid var(--warn); outline-offset: 2px; }
@@ -852,11 +869,28 @@ export const mapMarkup = String.raw`
       </div>
     </div>
     <div id="heatbar" hidden>
-      <span>Deer per 100 h</span>
-      <select id="heatCond" title="Which conditions to count"></select>
-      <select id="heatSrc" title="Whose tags to count"></select>
-      <span class="heatmax" id="heatMax"></span>
-      <button class="x" id="heatOff" type="button" title="Stop shading">&times;</button>
+      <b>Deer activity</b>
+      <button class="x" id="heatOff" type="button" title="Stop shading" aria-label="Close deer activity">&times;</button>
+      <select id="heatWho" aria-label="Which deer, and whose tags"></select>
+      <select id="heatRange" aria-label="Which dates">
+        <option value="all">all dates</option>
+        <option value="7">last 7 days</option>
+        <option value="30">last 30 days</option>
+        <option value="season">this season</option>
+        <option value="last-season">last season</option>
+        <option value="custom">pick dates&hellip;</option>
+      </select>
+      <span class="grp" id="heatDates" hidden>
+        <input type="date" id="heatFrom" aria-label="First date"> to
+        <input type="date" id="heatTo" aria-label="Last date">
+      </span>
+      <select id="heatHours" aria-label="Time of day, by the sun"></select>
+      <span class="grp" id="heatCustom" hidden>
+        <select id="heatH0" aria-label="From hour"></select> to
+        <select id="heatH1" aria-label="To hour"></select>
+      </span>
+      <select id="heatCond" aria-label="Which conditions"></select>
+      <span class="heatmax" id="heatMax" role="status"></span>
     </div>
     <div id="view3d" hidden>
       <canvas id="gl3d"></canvas>
@@ -926,8 +960,7 @@ let radarOn = false;
 // first time this comment was written.)
 let heatOn = false;
 let HEAT = null;                      // the /api/patterns payload
-let heatSource = 'camera';
-let heatCondKey = 'all';              // 'all', or 'axis:bucket'
+let ACTIVITY = null;                  // the /api/activity answer being drawn
 let RADAR = null;                // the served frame list, or null
 let radarIdx = 0;                // which frame is drawn
 let radarNewer = 0;              // frames that arrived while scrubbed back
@@ -1128,12 +1161,14 @@ function draw() {
     if (heatOn) {
       const halo = heatHalo(c.id, x, y);
       if (halo) pinsEl.appendChild(halo);
+      const count = heatCount(c.id, x, y);
+      if (count) pinsEl.appendChild(count);
     }
     const lab = el('div', 'plabel', c.name);
     lab.style.left = x + 'px'; lab.style.top = y + 'px';
     const p = el('div', 'pin ' + c.health.level);
     p.style.left = x + 'px'; p.style.top = y + 'px';
-    p.title = c.name + ' \u2014 last contact ' + fmtDate(c.lastSeen);
+    p.title = c.name + ' \u2014 last contact ' + fmtDate(c.lastSeen) + (heatOn ? heatWhy(c.id) : '');
     if (selected && selected.kind === 'camera' && selected.id === c.id) p.classList.add('sel');
     p.onclick = ev => { ev.stopPropagation(); showCameraPanel(c); };
     pinsEl.append(lab, p);
@@ -5588,8 +5623,10 @@ if (D.live) {
 //   Area, not radius, carries the rate. Radius-proportional circles overstate
 //   a big number by the square, which is the oldest way to lie with a map.
 const heatBar = document.getElementById('heatbar');
-const heatCondSel = document.getElementById('heatCond');
-const heatSrcSel = document.getElementById('heatSrc');
+const heatSel = id => document.getElementById(id);
+const heatWho = heatSel('heatWho'), heatRange = heatSel('heatRange'), heatHours = heatSel('heatHours'),
+  heatCondSel = heatSel('heatCond'), heatFrom = heatSel('heatFrom'), heatTo = heatSel('heatTo'),
+  heatH0 = heatSel('heatH0'), heatH1 = heatSel('heatH1');
 const heatMaxEl = document.getElementById('heatMax');
 const heatBtn = document.getElementById('heatBtn');
 
@@ -5598,78 +5635,139 @@ function mapOnPatterns(sb) {
   HEAT = sb && sb.cameras && sb.cameras.length ? sb : null;
   if (heatBtn) heatBtn.disabled = !HEAT;
   if (HEAT) heatFillControls();
+  if (heatOn) heatLoad();
+}
+
+const heatHour = h => (h % 12 || 12) + (h % 24 < 12 ? ' AM' : ' PM');
+
+function heatFillControls() {
+  const fill = (sel, build) => {
+    const was = sel.value;
+    sel.textContent = '';
+    const add = (parent, value, text) => {
+      const o = document.createElement('option');
+      o.value = value; o.textContent = text;
+      parent.appendChild(o);
+    };
+    const group = label => {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      sel.appendChild(g);
+      return g;
+    };
+    build(add, group);
+    // A buck named or renamed since must not silently reset the question.
+    if ([...sel.options].some(o => o.value === was)) sel.value = was;
+  };
+  // Who and whose tags are ONE choice, because they are not independent: only
+  // you name a buck, and only the camera sorts bucks from does.
+  fill(heatWho, (add, group) => {
+    const yours = group('Your tags');
+    add(yours, 'yours:deer', 'all deer, your tags');
+    if (HEAT.bucks.length) add(yours, 'yours:named', 'any named buck');
+    for (const b of HEAT.bucks) add(yours, 'yours:' + b.id, b.name);
+    const cam = group("The camera's guesses");
+    add(cam, 'camera:deer', "all deer, camera's guess");
+    add(cam, 'camera:vendor-buck', "bucks, camera's guess");
+    add(cam, 'camera:vendor-doe', "does, camera's guess");
+  });
+  fill(heatHours, add => {
+    add(heatHours, '', 'any time');
+    for (const c of ${JSON.stringify(CHUNKS)}) add(heatHours, c[0] + '-' + c[1], heatHour(c[0]) + ' to ' + heatHour(c[1]));
+    add(heatHours, 'custom', 'pick hours\u2026');
+  });
+  for (const [sel, first, start] of [[heatH0, 0, 5], [heatH1, 1, 9]]) {
+    fill(sel, add => { for (let h = first; h < first + 24; h++) add(sel, String(h), heatHour(h)); });
+    if (!sel.dataset.set) { sel.value = String(start); sel.dataset.set = '1'; }
+  }
+  fill(heatCondSel, (add, group) => {
+    add(heatCondSel, '', 'any conditions');
+    for (const a of HEAT.axes) {
+      const g = group(a.label + (a.tier === 'D' ? ' (tier D)' : ''));
+      for (const b of a.buckets) add(g, a.key + ':' + b.key, b.label);
+    }
+  });
+}
+
+let heatAsk = 0;        // a slow answer must not replace a newer question's
+
+async function heatLoad() {
+  const mine = ++heatAsk;
+  heatSel('heatDates').hidden = heatRange.value !== 'custom';
+  heatSel('heatCustom').hidden = heatHours.value !== 'custom';
+  const who = heatWho.value.split(':');
+  const q = new URLSearchParams({ source: who[0], who: who[1], range: heatRange.value });
+  if (heatRange.value === 'custom') {
+    if (heatFrom.value) q.set('from', heatFrom.value);
+    if (heatTo.value) q.set('to', heatTo.value);
+  }
+  const hours = heatHours.value === 'custom' ? heatH0.value + '-' + heatH1.value : heatHours.value;
+  if (hours) q.set('hours', hours);
+  if (heatCondSel.value) q.set('cond', heatCondSel.value);
+  let answer = null, why = null;
+  try {
+    const res = await fetch('/api/activity?' + q);
+    const body = await res.json();
+    if (res.ok) answer = body; else why = body.error;
+  } catch (err) { why = err.message; }
+  if (mine !== heatAsk) return;
+  // On a failure the circles go, rather than staying up under filters they do
+  // not answer.
+  ACTIVITY = answer;
+  if (why) heatMaxEl.textContent = 'Could not count this: ' + why + '.';
+  else heatPaintScale();
   if (heatOn) draw();
 }
 
-function heatFillControls() {
-  heatCondSel.textContent = '';
-  const all = document.createElement('option');
-  all.value = 'all'; all.textContent = 'any hour';
-  heatCondSel.appendChild(all);
-  for (const a of HEAT.axes) {
-    const g = document.createElement('optgroup');
-    g.label = a.label + (a.tier === 'D' ? ' (tier D)' : '');
-    for (const b of a.buckets) {
-      const o = document.createElement('option');
-      o.value = a.key + ':' + b.key;
-      o.textContent = b.label;
-      g.appendChild(o);
-    }
-    heatCondSel.appendChild(g);
-  }
-  heatCondSel.value = heatCondKey;
-  heatSrcSel.textContent = '';
-  for (const src of HEAT.sources) {
-    const o = document.createElement('option');
-    o.value = src.key; o.textContent = src.label;
-    heatSrcSel.appendChild(o);
-  }
-  heatSrcSel.value = heatSource;
-}
-
-/** The rate for one camera under the current selection, or null. */
-function heatRate(cameraId) {
-  if (!HEAT) return null;
-  if (heatCondKey === 'all') {
-    const row = (HEAT.board[heatSource] || []).find(r => r.id === cameraId);
-    return row ? row.rate : null;
-  }
-  const parts = heatCondKey.split(':');
-  const per = HEAT.byCamera[heatSource] && HEAT.byCamera[heatSource][cameraId];
-  if (!per) return null;
-  const axis = per.axes.find(a => a.key === parts[0]);
-  if (!axis) return null;
-  const b = axis.buckets.find(x => x.key === parts[1]);
-  return b ? b.rate : null;
-}
+const heatRow = id => (ACTIVITY ? ACTIVITY.cameras.find(c => c.id === id) || null : null);
 
 /** The biggest rate any camera reaches under this selection, for the scale. */
 function heatPeak() {
-  let max = 0;
-  if (!HEAT) return max;
-  for (const c of HEAT.cameras) {
-    const r = heatRate(c.id);
-    if (r !== null && r > max) max = r;
-  }
-  return max;
+  return ACTIVITY ? Math.max.apply(null, ACTIVITY.cameras.map(c => c.rate || 0).concat([0])) : 0;
+}
+
+const heatNum = r => r.toFixed(r >= 10 || r === 0 ? 0 : 1);
+
+/**
+ * The count, written under the pin. It is there even when no rate can be given,
+ * because "six visits, hours unknown" is worth knowing and is not a zero.
+ */
+function heatCount(cameraId, x, y) {
+  const row = heatRow(cameraId);
+  if (!row) return null;
+  const d = el('div', 'heatn', row.visits + (row.visits === 1 ? ' visit' : ' visits')
+    + (row.rate === null ? '' : ', ' + heatNum(row.rate) + ' per 100 h'));
+  d.style.left = x + 'px';
+  d.style.top = y + 'px';
+  return d;
+}
+
+/** What is behind a camera's number, for its pin's tooltip. */
+function heatWhy(cameraId) {
+  const row = heatRow(cameraId);
+  if (!row) return '';
+  return '\n' + row.visits + ' matching visits. Watched ' + row.hours + ' matching hours over '
+    + row.liveDays + ' live days' + (row.downDays ? '; ' + row.downDays + ' days dark or silent' : '') + '.'
+    + (row.countedVisits < row.visits
+      ? ' ' + (row.visits - row.countedVisits) + ' came on days with no record of the camera being live, so they are not in the rate.' : '')
+    + (row.rate === null ? ' Too few hours for a rate.' : '');
 }
 
 function heatHalo(cameraId, x, y) {
-  if (!HEAT) return null;
-  const rate = heatRate(cameraId);
+  const row = heatRow(cameraId);
+  if (!row) return null;
+  const rate = row.rate;
   const peak = heatPeak();
   const d = el('div', 'heat');
   let size;
   if (rate === null) {
     d.classList.add('thin');
-    size = 15;
-    d.title = 'Not enough watched hours under these conditions to give a rate.';
+    size = 30;                           // clear of the pin, or it is not seen
   } else {
     d.appendChild(el('i'));
     // Area proportional to the rate: radius follows the square root.
     const f = peak <= 0 ? 0 : Math.sqrt(rate / peak);
     size = 14 + f * 48;
-    d.title = rate.toFixed(rate >= 10 ? 0 : 1) + ' per 100 camera-hours';
   }
   d.style.width = size + 'px';
   d.style.height = size + 'px';
@@ -5679,17 +5777,25 @@ function heatHalo(cameraId, x, y) {
 }
 
 function heatPaintScale() {
-  const peak = heatPeak();
-  heatMaxEl.textContent = peak > 0
-    ? 'biggest circle = ' + (peak >= 10 ? peak.toFixed(0) : peak.toFixed(1))
-    : 'nothing to scale against yet';
+  const a = ACTIVITY;
+  if (!a) return;
+  const peak = heatPeak(), rated = a.cameras.some(c => c.rate !== null);
+  const since = a.watchedSince ? ' Camera uptime has been recorded since ' + fmtDate(a.watchedSince + 'T12:00:00') + '.' : '';
+  heatMaxEl.textContent = a.visits + (a.visits === 1 ? ' visit. ' : ' visits. ')
+    + (peak > 0 ? 'Circle size is visits per 100 hours watched; the biggest is ' + heatNum(peak) + '. Dashed means too few hours to say.'
+      : rated ? 'None fell in hours a camera is known to have been watching.' + since
+        : 'Too few watched hours for a rate, so only counts are shown.' + since)
+    + (a.unknownWeather ? ' ' + a.unknownWeather + ' more could not be judged: no weather is on file for them.' : '')
+    + ' These are the spots cameras photographed, not everywhere deer went. Times are by the sun.';
 }
 
 function heatSet(on) {
   heatOn = on && !!HEAT;
   heatBar.hidden = !heatOn;
   if (heatBtn) heatBtn.classList.toggle('on', heatOn);
-  if (heatOn) heatPaintScale();
+  // On a phone the open tool list covers the very pins this is about.
+  if (heatOn && window.innerWidth <= 520) document.getElementById('tooltree').classList.add('closed');
+  if (heatOn) heatLoad();
   draw();
 }
 
@@ -5699,6 +5805,5 @@ if (heatBtn) {
 }
 const heatOffBtn = document.getElementById('heatOff');
 if (heatOffBtn) heatOffBtn.onclick = () => heatSet(false);
-heatCondSel.onchange = () => { heatCondKey = heatCondSel.value; heatPaintScale(); draw(); };
-heatSrcSel.onchange = () => { heatSource = heatSrcSel.value; heatPaintScale(); draw(); };
+for (const c of [heatWho, heatRange, heatHours, heatCondSel, heatFrom, heatTo, heatH0, heatH1]) c.onchange = heatLoad;
 `;

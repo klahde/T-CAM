@@ -444,7 +444,7 @@ test('a camera with too few hours gets a ring, not a small circle', () => {
   // A small disc reads as "quiet here". The honest drawing of "we do not know"
   // is an empty dashed ring at a FIXED size, so it encodes no magnitude at all.
   const fn = mapScript.slice(mapScript.indexOf('function heatHalo'));
-  assert.match(fn.slice(0, 700), /if \(rate === null\) \{[\s\S]*?classList\.add\('thin'\)[\s\S]*?size = 15;/,
+  assert.match(fn.slice(0, 700), /if \(rate === null\) \{[\s\S]*?classList\.add\('thin'\)[\s\S]*?size = 30;/,
     'null rate means the dashed ring at a fixed size');
   assert.match(mapStyles, /\.heat\.thin \{[^}]*border-style: dashed/);
 });
@@ -458,6 +458,12 @@ test('the activity bar clears the fixed top bar', () => {
   assert.match(rule.slice(0, 200), /top: 52px/,
     'the same offset the tool tree already uses to clear the header');
   assert.doesNotMatch(rule.slice(0, 200), /top: 10px/);
+});
+
+test('the activity bar is really hidden when it is off', () => {
+  // display:flex on an id outranks the hidden attribute, so the bar sat over
+  // the map on every load until somebody looked at a phone screenshot.
+  assert.match(mapStyles, /#heatbar\[hidden\][^{]*\{ display: none; \}/);
 });
 
 test('the board hands the map its numbers rather than the map fetching again', () => {

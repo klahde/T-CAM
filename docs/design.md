@@ -681,6 +681,11 @@ and four hours cannot support it, so `rate: null` and `rate: 0` stay
 distinguishable all the way from SQL to the hatched cell on the page. A measured
 zero — nothing in four hundred hours — is a real finding and gets the number.
 
+**Changed 2026-12-15: visits, and only from watched days.** The numerator was
+detection rows, so a burst counted once per frame. It is now visits. And a
+sighting enters a rate only if its own day is in the denominator; photos older
+than the first `camera_days` row used to be divided by hours from other days.
+
 **What is deliberately NOT here.** No interpolated heat surface between cameras.
 Six cameras are six points, and shading the ground between them would invent
 data about ground nothing watched — the same refusal `check-crops.mjs` and the

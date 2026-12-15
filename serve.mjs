@@ -45,6 +45,7 @@ import {
   saveForecast, cachedForecast, distanceM,
 } from './db.mjs';
 import { photoContext } from './photo-context.mjs';
+import { activity } from './activity.mjs';
 import { cardGapsByCamera } from './card-gap.mjs';
 import { fetchForecast, shapeForecast, FORECAST_TTL_MINUTES } from './forecast.mjs';
 import {
@@ -971,6 +972,22 @@ export function createServer({ out = OPT.out } = {}) {
         } catch (err) {
           console.error(`\n  Wind history failed at ${lat},${lng}: ${err.message}\n`);
           return sendJson(res, 502, { error: err.message });
+        }
+      }
+      // The map's version of the same numbers, narrowed by buck, dates, hours
+      // and conditions. A bad filter is refused by name, never quietly dropped:
+      // an ignored filter draws a confident map of the wrong question.
+      if (req.method === 'GET' && url.pathname === '/api/activity') {
+        const q = k => url.searchParams.get(k) || null;
+        try {
+          const cond = q('cond')?.split(':') ?? [];
+          return sendJson(res, 200, activity(db, {
+            who: q('who') ?? 'deer', source: q('source') ?? 'yours', range: q('range') ?? 'all',
+            from: q('from'), to: q('to'), hours: q('hours')?.split('-').map(Number) ?? null,
+            axis: cond[0] ?? null, bucket: cond[1] ?? null,
+          }));
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
         }
       }
       // The statistics board: rates per 100 camera-hours, cut by time of day,

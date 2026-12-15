@@ -977,11 +977,13 @@ else overlays it or slides in over it.
   and shown side by side — they are never added together, because they are not
   the same kind of claim. Every figure carries the hours behind it, and a cell
   with too few hours is hatched and dashed rather than drawn as a zero.
-- **Deer activity** (Tools → Ground) shades the camera pins off those same
-  numbers: pick a condition and a source, and each pin wears a ring whose AREA
-  is its rate. The ground between pins stays blank on purpose — six cameras are
-  six points, and colouring the gaps would be inventing data about ground
-  nothing watched.
+- **Deer activity** (Tools → Ground) puts those numbers on the map. Choose which
+  deer (all, any named buck, one buck, or the camera's own guesses), which dates,
+  what time of day by the sun, and one weather condition. Each pin wears its
+  count of visits and a ring whose AREA is its rate per 100 hours watched; a
+  dashed ring means too few hours to give one. The ground between pins stays
+  blank on purpose — six cameras are six points, and colouring the gaps would be
+  inventing data about ground nothing watched.
 - **Click a stand and its hunting report opens** — not the edit form. The
   panel carries the coming sit's verdict as a coloured chip, the ranking's
   reasons word for word, the winds it is judged on and where they came from,

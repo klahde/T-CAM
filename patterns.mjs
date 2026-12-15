@@ -59,9 +59,9 @@
  * which is why `rate: null` and `rate: 0` are kept distinguishable all the way
  * out to the page.
  */
-import { solarOffsetMs } from './camera-days.mjs';
+import { solarOffsetMs, dayOf } from './camera-days.mjs';
 import { MIN_HOURS, sunTimes } from './evidence.mjs';
-import { cameraPoint } from './db.mjs';
+import { cameraPoint, VENDOR_SPECIES } from './db.mjs';
 
 /**
  * The two provenances, in the order they are drawn. `where` is spliced into the
@@ -173,6 +173,17 @@ export function bandKey(bands, v) {
 // The denominator
 // ---------------------------------------------------------------------------
 
+/** One weather location's hours, keyed to the hour. */
+export function weatherByHour(db, locationId) {
+  const wx = new Map();
+  if (locationId === null || locationId === undefined) return wx;
+  for (const r of db.prepare(
+    `SELECT hour_utc, temp_f, pressure_inhg, wind_mph, wind_dir, precip_in, cloud_pct
+     FROM weather_hours WHERE location_id = ?`
+  ).all(locationId)) wx.set(String(r.hour_utc ?? '').slice(0, 13), r);
+  return wx;
+}
+
 /**
  * Every hour a camera was actually watching, tagged with what was going on.
  *
@@ -184,22 +195,13 @@ export function bandKey(bands, v) {
  * sunTimes is the expensive call, so it is made once per day and shared by that
  * day's 24 hours — the same economy tagHours() makes in evidence.mjs.
  */
-export function watchedHours(db, cam) {
+export function watchedHours(db, cam, now = Date.now()) {
   const days = db.prepare(
     "SELECT day FROM camera_days WHERE camera_id = ? AND state = 'live' ORDER BY day"
   ).all(cam.id).map(r => r.day);
   if (!days.length) return [];
 
-  const wx = new Map();
-  if (cam.weatherLocationId !== null && cam.weatherLocationId !== undefined) {
-    for (const r of db.prepare(
-      `SELECT hour_utc, temp_f, pressure_inhg, wind_mph, wind_dir, precip_in, cloud_pct
-       FROM weather_hours WHERE location_id = ?`
-    ).all(cam.weatherLocationId)) {
-      wx.set(String(r.hour_utc ?? '').slice(0, 13), r);
-    }
-  }
-
+  const wx = weatherByHour(db, cam.weatherLocationId);
   const off = solarOffsetMs(cam.lng);
   const out = [];
   for (const day of days) {
@@ -211,6 +213,7 @@ export function watchedHours(db, cam) {
     const sun = sunTimes(localMidnight + 43200000 - off, cam.lat, cam.lng);
     for (let h = 0; h < 24; h++) {
       const ms = localMidnight + h * 3600000 - off;
+      if (ms > now) break;                // the rest of today has not been watched yet
       const w = wx.get(new Date(ms).toISOString().slice(0, 13)) ?? null;
       out.push({
         ms, day, localHour: h,
@@ -249,27 +252,47 @@ export function bandFromSun(ms, sun) {
 /**
  * Sightings for one provenance.
  *
- * A "sighting" is a DETECTION ROW, not a photograph and not an animal: a burst
- * of nine frames of the same doe is nine rows, and this file makes no attempt
- * to collapse them. That is a real limitation and it is stated on the page —
- * `visits` already groups a burst, and moving the numerator onto visits is the
- * obvious next step once there are enough of Kent's own tags to check it
- * against.
+ * A "sighting" is a VISIT, timed from its first tagged frame: nine frames of the
+ * same doe are one. A photo not yet grouped into a visit stands for itself. Two
+ * deer together are one visit too — this counts how often ground is used, not
+ * how many animals use it.
+ *
+ * Species go through the vendor's vocabulary, so a photo the camera called only
+ * "buck" is a deer, which it was not before 2026-12-15. `vendorWord` narrows to
+ * one of those words exactly; `namedOnly` to any buck you have named.
  */
-export function sightings(db, { source, species = 'deer', buckId = null } = {}) {
+export function sightings(db, { source, species = 'deer', buckId = null,
+  vendorWord = null, namedOnly = false } = {}) {
   const src = SOURCES.find(s => s.key === source);
   if (!src) throw new Error('unknown source: ' + source);
+  const words = vendorWord ? [vendorWord] : species === null ? null
+    : [...new Set([species, ...Object.keys(VENDOR_SPECIES).filter(w => VENDOR_SPECIES[w] === species)])];
   return db.prepare(`
-    SELECT ph.camera_id AS cameraId, ph.taken_at AS takenAt, d.buck_id AS buckId
+    SELECT ph.camera_id AS cameraId, MIN(ph.taken_at) AS takenAt, MIN(d.buck_id) AS buckId
     FROM detections d
     JOIN photos ph ON ph.id = d.photo_id
     WHERE ${src.where}
-      AND (? IS NULL OR d.species = ?)
+      ${words ? `AND d.species IN (${words.map(() => '?').join(',')})` : ''}
+      ${namedOnly ? 'AND d.buck_id IS NOT NULL' : ''}
       AND (? IS NULL OR d.buck_id = ?)
       AND ph.taken_at IS NOT NULL
-  `).all(species, species, buckId, buckId)
+    GROUP BY ph.camera_id, COALESCE('visit:' || ph.visit_id, ph.id)
+  `).all(...(words ?? []), buckId, buckId)
     .map(r => ({ cameraId: r.cameraId, buckId: r.buckId, ms: Date.parse(r.takenAt) }))
     .filter(r => Number.isFinite(r.ms));
+}
+
+/**
+ * The sightings that fall on a day the camera is known to have been watching.
+ *
+ * A rate needs both halves from the same days. Photos from before camera_days
+ * began, or from a day nobody recorded, are real sightings with no hours behind
+ * them, and dividing them by some other day's hours makes a number that looks
+ * enormous and means nothing.
+ */
+export function whileWatched(hours, sight, lng) {
+  const days = new Set(hours.map(h => h.day));
+  return sight.filter(s => days.has(dayOf(new Date(s.ms).toISOString(), lng)));
 }
 
 // ---------------------------------------------------------------------------
@@ -417,7 +440,7 @@ export function patterns(db, { species = 'deer', minHours = MIN_HOURS, bucks = t
     board[s.key] = [];
     for (const c of cams) {
       const hs = hoursBy.get(c.id);
-      const mine = all.filter(x => x.cameraId === c.id);
+      const mine = whileWatched(hs, all.filter(x => x.cameraId === c.id), c.lng);
       byCamera[s.key][c.id] = {
         curve: curveFor(hs, mine, c.lng),
         axes: AXES.map(a => axisFor(hs, mine, a, minHours)),
@@ -459,7 +482,9 @@ export function buckPatterns(db, { cams, hoursBy, minHours = MIN_HOURS } = {}) {
   const rows = db.prepare('SELECT id, name FROM bucks ORDER BY name').all();
   if (!rows.length) return [];
   return rows.map(b => {
-    const mine = sightings(db, { source: 'yours', species: null, buckId: b.id });
+    const seen = sightings(db, { source: 'yours', species: null, buckId: b.id });
+    const mine = cams.flatMap(c =>
+      whileWatched(hoursBy.get(c.id), seen.filter(x => x.cameraId === c.id), c.lng));
     const perCamera = cams.map(c => {
       const hs = hoursBy.get(c.id);
       const his = mine.filter(x => x.cameraId === c.id);
@@ -479,7 +504,7 @@ export function buckPatterns(db, { cams, hoursBy, minHours = MIN_HOURS } = {}) {
       }
     }
     return {
-      id: b.id, name: b.name, hits: mine.length,
+      id: b.id, name: b.name, hits: mine.length, unwatched: seen.length - mine.length,
       curve: pooled.map((n, i) => ({ hour: i, hits: n, hours: denom[i],
         rate: rateOf(n, denom[i], minHours) })),
       perCamera,

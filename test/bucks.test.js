@@ -94,7 +94,8 @@ test('a sighting carries its weather when there is some, and no coordinates ever
   const p = buckProfile(db, buck.id);
   assert.equal(p.sightings[0].conditions.tempF, 31);
   assert.ok(p.sightings[0].sky.moon.phase);
-  assert.doesNotMatch(JSON.stringify(p), /44\.12|90\.65/);
+  // Compared as values: a clock reading :44.12 seconds is not a latitude.
+  assert.doesNotMatch(JSON.stringify(p), /"[a-z_]*(lat|lng)"|-90\.65/i);
 });
 
 test('a rename keeps the history and will not merge two bucks', () => {
