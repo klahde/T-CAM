@@ -134,6 +134,14 @@ function cameraSummary(cam) {
   const gps = newestBy(st.coordinates);
   const pos = gps?.position?.coordinates;
   const geo = Array.isArray(pos) && isNum(pos[0]) && isNum(pos[1]);
+  // Newer camera families may report a single last fix outside the legacy
+  // status.coordinates array. Preserve GeoJSON precedence, then accept the
+  // degree fields only when both values are valid WGS84 numbers.
+  const alternateFix = cam?.gps?.lastFix ?? st.gps?.lastFix ?? null;
+  const altLat = alternateFix?.latDeg;
+  const altLng = alternateFix?.lonDeg;
+  const alternateGeo = isNum(altLat) && altLat >= -90 && altLat <= 90
+    && isNum(altLng) && altLng >= -180 && altLng <= 180;
   const power = first(st.powerSources);
   // status.signal is an object, so an earlier "first number named signal" hunt
   // silently found nothing and every camera reported an unknown signal.
@@ -146,9 +154,9 @@ function cameraSummary(cam) {
       ?? findFirst(cam, /^name$/i, v => typeof v === 'string' && v.length > 0)?.value
       ?? String(cam?.id ?? 'camera'),
     model: word(st.model ?? findFirst(cam, /^model$/i, v => typeof v === 'string')?.value ?? null),
-    lat: geo ? pos[1] : findFirst(cam, /^lat(itude)?$/i, isNum)?.value ?? null,
-    lng: geo ? pos[0] : findFirst(cam, /^(lng|lon|long|longitude)$/i, isNum)?.value ?? null,
-    gpsFix: gps?.dateTime ?? null,
+    lat: geo ? pos[1] : alternateGeo ? altLat : findFirst(cam, /^lat(itude)?$/i, isNum)?.value ?? null,
+    lng: geo ? pos[0] : alternateGeo ? altLng : findFirst(cam, /^(lng|lon|long|longitude)$/i, isNum)?.value ?? null,
+    gpsFix: gps?.dateTime ?? alternateFix?.dateTime ?? alternateFix?.timestamp ?? null,
     battery: power?.percentage ?? first(st.batteries)
       ?? findFirst(cam, /batter/i, isNum)?.value ?? null,
     batteryLevel: word(power?.level ?? first(st.batteryLevels) ?? null),
