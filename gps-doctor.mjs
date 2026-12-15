@@ -118,6 +118,17 @@ const fixPoint = fix => {
   return Array.isArray(c) ? pt(c[1], c[0]) : null;
 };
 
+/** Hide every line that contains exact coordinates or a reversible location encoding. */
+export function redactGpsLines(lines, showCoordinates = false) {
+  if (showCoordinates) return [...lines];
+  return lines.map(line =>
+    line.includes('lat ') || line.includes('lng ')
+      || line.includes('DMS  ') || line.includes('hash "')
+      ? '  [exact coordinate details hidden; pass --show-coordinates to reveal]'
+      : line
+  );
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const val = (f, d) => {
@@ -130,11 +141,7 @@ function main() {
   // Camera GPS is private property-location data. Hide exact coordinates,
   // DMS strings and geohashes unless the owner explicitly opts in.
   const showCoordinates = argv.includes('--show-coordinates');
-  const printReport = lines => console.log(lines.map(line =>
-    showCoordinates || !(line.includes('lat ') || line.includes('lng ')
-      || line.includes('DMS  ') || line.includes('hash "'))
-      ? line : '  [exact coordinate details hidden; pass --show-coordinates to reveal]'
-  ).join('\n') + '\n');
+  const printReport = lines => console.log(redactGpsLines(lines, showCoordinates).join('\n') + '\n');
 
   const rawFile = path.join(OUT, 'cameras.raw.json');
   let raw, mtime;
