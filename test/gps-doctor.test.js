@@ -144,7 +144,7 @@ test('a manually corrected pin is identified separately from the device GPS fix'
     rowLat: 44.123456, rowLng: -90.654321,
   });
   const db = openDb(dir);
-  setCameraPlacement(db, 'spypoint:flex-m', { lat: 44.2, lng: -90.8 });
+  setCameraPlacement(db, 'spypoint:aaaaaaaaaaaaaaaaaaaaaaaa', { lat: 44.2, lng: -90.8 });
   db.close();
   const out = run(dir);
   assert.match(out, /CORRECTED BY HAND/);
