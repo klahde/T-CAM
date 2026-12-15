@@ -263,7 +263,7 @@ test('tagging and reviewing a visit over HTTP', async t => {
   assert.equal(audit.actions.length, 1);
   assert.equal(audit.actions[0].visit_id, visit.id);
   assert.equal(audit.actions[0].reviewed, 1);
-  assert.match(audit.actions[0].source, /\\/api\\/visits\\//);
+  assert.equal(audit.actions[0].source, `/api/visits/${visit.id}/review`);
   assert.ok(!('ip' in audit.actions[0]), 'the audit does not retain IP addresses');
 });
 
