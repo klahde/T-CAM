@@ -265,6 +265,13 @@ test('tagging and reviewing a visit over HTTP', async t => {
   assert.equal(audit.actions[0].reviewed, 1);
   assert.equal(audit.actions[0].source, `/api/visits/${visit.id}/review`);
   assert.ok(!('ip' in audit.actions[0]), 'the audit does not retain IP addresses');
+
+  const restored = await json('POST', `/api/visits/${visit.id}/review`, { reviewed: false });
+  assert.equal(restored.status, 200);
+  const history = await (await json('GET', '/api/review-audit?limit=2')).json();
+  assert.equal(history.actions.length, 2);
+  assert.equal(history.actions[0].reviewed, 0, 'restoring a visit is also audited');
+  assert.equal(history.actions[1].reviewed, 1);
 });
 
 test("the camera's claim arrives as a suggestion, not a tag", async t => {
