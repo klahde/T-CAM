@@ -389,6 +389,7 @@ function render() {
   const keys = el('div', 'keys');
   const addBtn = (label, key, fn, cls) => {
     const b = document.createElement('button');
+    b.type = 'button';
     if (cls) b.className = cls;
     b.appendChild(document.createTextNode(label));
     b.appendChild(el('kbd', null, key));
