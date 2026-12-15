@@ -194,7 +194,7 @@ function main() {
 
   try {
     const rowFor = db.prepare(
-      'SELECT lat, lng, gps_fix, updated_at FROM cameras WHERE id = ?');
+      'SELECT lat, lng, gps_fix, placed_lat, placed_lng, updated_at FROM cameras WHERE id = ?');
     const RULE = '='.repeat(64);
     console.log(`raw file written ${mtime.toISOString()} `
       + `(${Math.round((Date.now() - mtime) / 36e5)}h ago)\n`);
