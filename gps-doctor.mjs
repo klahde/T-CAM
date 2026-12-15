@@ -253,7 +253,7 @@ function main() {
       if (!row) {
         say('');
         say('NOT IN THE DATABASE - this camera has never synced to it.');
-        console.log(out.join('\n') + '\n');
+        printReport(out);
         continue;
       }
       const stored = pt(row.lat, row.lng);
@@ -351,7 +351,7 @@ function main() {
           }
         }
       }
-      console.log(out.join('\n') + '\n');
+      printReport(out);
     }
   } finally {
     db.close();
