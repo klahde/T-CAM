@@ -1712,6 +1712,17 @@ export function allVisits(db, { unreviewed = false, limit = 200, cameraId = null
   return rows.map(visitRow);
 }
 
+/** Recently reviewed visits, ordered by the review decision time. */
+export function recentlyReviewedVisits(db, limit = 50) {
+  return db.prepare(`
+    SELECT v.*, c.name AS camera_name, c.lat AS camera_lat, c.lng AS camera_lng
+    FROM visits v JOIN cameras c ON c.id = v.camera_id
+    WHERE v.reviewed_at IS NOT NULL
+    ORDER BY v.reviewed_at DESC, v.id DESC
+    LIMIT ?
+  `).all(Math.max(1, Math.min(200, Number(limit) || 50))).map(visitRow);
+}
+
 export const photosForVisit = (db, visitId) =>
   db.prepare('SELECT * FROM photos WHERE visit_id = ? ORDER BY taken_at, id').all(visitId);
 
