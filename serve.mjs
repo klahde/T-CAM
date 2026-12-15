@@ -30,7 +30,7 @@ import {
   openDb, allCameras, counts, allStands, createStand, updateStand, deleteStand,
   STAND_TYPES, COMPASS, saveTerrainGrid, terrainGridCovering, terrainGridAt,
   allMarkers, createMarker, updateMarker, deleteMarker, MARKER_KINDS, MARKER_LABELS,
-  groupVisits, allVisits, visitById, photosForVisit, reviewVisit,
+  groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions,
   detectionsForVisit, addDetection, updateDetection, deleteDetection, checkDetection,
   setCameraView, setCameraPlacement, cameraPoint, cameraDays,
   allBucks, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
@@ -1119,13 +1119,24 @@ export function createServer({ out = OPT.out } = {}) {
         });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/review-audit') {
+        const limit = Number(url.searchParams.get('limit')) || 100;
+        return sendJson(res, 200, { actions: recentReviewActions(db, limit) });
+      }
+
       const reviewMatch = url.pathname.match(/^\/api\/visits\/(\d+)\/review$/);
       if (reviewMatch && req.method === 'POST') {
         const b = await readJson(req);
         try {
-          return sendJson(res, 200, reviewVisit(db, Number(reviewMatch[1]), {
-            reviewed: b.reviewed !== false, notes: b.notes,
-          }));
+          const id = Number(reviewMatch[1]);
+          const reviewed = b.reviewed !== false;
+          const updated = reviewVisit(db, id, { reviewed, notes: b.notes });
+          logReviewAction(db, id, {
+            reviewed,
+            source: req.headers.referer || url.pathname,
+            userAgent: req.headers['user-agent'] || null,
+          });
+          return sendJson(res, 200, updated);
         } catch (err) {
           return sendJson(res, /no visit/.test(err.message) ? 404 : 400, { error: err.message });
         }
