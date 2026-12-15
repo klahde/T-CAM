@@ -142,6 +142,14 @@ function cameraSummary(cam) {
   const altLng = alternateFix?.lonDeg;
   const alternateGeo = isNum(altLat) && altLat >= -90 && altLat <= 90
     && isNum(altLng) && altLng >= -180 && altLng <= 180;
+  // Newer camera families may report a single last fix outside the legacy
+  // status.coordinates array. Preserve GeoJSON precedence, then accept the
+  // degree fields only when both values are valid WGS84 numbers.
+  const alternateFix = cam?.gps?.lastFix ?? st.gps?.lastFix ?? null;
+  const altLat = alternateFix?.latDeg;
+  const altLng = alternateFix?.lonDeg;
+  const alternateGeo = isNum(altLat) && altLat >= -90 && altLat <= 90
+    && isNum(altLng) && altLng >= -180 && altLng <= 180;
   const power = first(st.powerSources);
   // status.signal is an object, so an earlier "first number named signal" hunt
   // silently found nothing and every camera reported an unknown signal.
