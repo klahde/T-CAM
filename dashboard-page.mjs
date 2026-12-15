@@ -200,6 +200,10 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
   .card.ok { border-left: 3px solid var(--ok); }
   .card h3 { margin: 0 0 2px; font-size: 15px; }
   .model { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .camera-find { margin-top: 9px; padding: 6px 10px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--panel); color: var(--accent);
+    font: 600 12px/1.2 ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+  .camera-find:hover { border-color: var(--accent); }
   .row { display: flex; justify-content: space-between; gap: 10px;
          font-size: 13px; padding: 3px 0; }
   .row span:first-child { color: var(--muted); }
@@ -817,6 +821,14 @@ function cameraCard(c, { withId = true } = {}) {
   const card = el('div', 'card ' + c.health.level);
   if (withId) card.id = 'cam-' + c.id;
   card.appendChild(el('h3', null, c.name));
+  if (D.live) {
+    const find = document.createElement('button');
+    find.type = 'button';
+    find.className = 'camera-find';
+    find.textContent = 'Find on Map';
+    find.onclick = () => findCameraOnMap(c);
+    card.appendChild(find);
+  }
   // Name the brand only when more than one is present. On a single-brand
   // account it would be the same word on every card, which is just noise.
   const brand = MIXED_BRANDS && c.provider
