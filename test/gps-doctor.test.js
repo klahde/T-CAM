@@ -12,8 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dms, geohashCell, cellContains } from '../gps-doctor.mjs';
-import { openDb, upsertCamera, distanceM } from '../db.mjs';
+import { dms, geohashCell, cellContains, redactGpsLines } from '../gps-doctor.mjs';
+import { openDb, upsertCamera, setCameraPlacement, distanceM } from '../db.mjs';
 import { cameraSummary } from '../providers/spypoint.mjs';
 import { FLEX_M } from '../fixtures/cameras.js';
 
@@ -138,6 +138,19 @@ test('a document with no position never advises a sync that would erase the row'
   assert.doesNotMatch(out, /11,001,466|11001466/);
 });
 
+test('a manually corrected pin is identified separately from the device GPS fix', () => {
+  const dir = plant({
+    fixes: [FIX('2026-08-30T12:00:00.000Z', 44.123456, -90.654321)],
+    rowLat: 44.123456, rowLng: -90.654321,
+  });
+  const db = openDb(dir);
+  setCameraPlacement(db, 'spypoint:aaaaaaaaaaaaaaaaaaaaaaaa', { lat: 44.2, lng: -90.8 });
+  db.close();
+  const out = run(dir);
+  assert.match(out, /CORRECTED BY HAND/);
+  assert.match(out, /The map draws that correction, not the fix this report compares/);
+});
+
 test('a camera with no position anywhere is said to have none, not to match', () => {
   const dir = plant({ fixes: [], rowLat: null, rowLng: null });
   const out = run(dir);
@@ -245,4 +258,25 @@ test('a trailing flag falls back to the default instead of throwing', () => {
   assert.doesNotMatch(stderr, /ERR_INVALID_ARG_TYPE/);
   assert.match(stderr, /Run a sync first|could not read/,
     'it should explain itself, not throw');
+});
+
+
+test('GPS diagnostics redact exact values but preserve diagnostic findings', () => {
+  const lines = [
+    '  [0] 2026-12-15T10:00:00Z lat 45.123, lng -92.456 <- picked',
+    '        DMS "N45 7.3800" / "W92 27.3600" -> lat 45.123000, lng -92.456000 DISAGREES',
+    '        hash "c0w3hf" -> cell 45.12..45.13, -92.46..-92.45',
+    '        DMS UNREADABLE',
+    'our normalizer picks: NO POSITION',
+  ];
+  const safe = redactGpsLines(lines);
+  assert.doesNotMatch(safe.join('\\n'), /45\\.123|-92\\.456|N45 7\\.3800|W92 27\\.3600|c0w3hf|45\\.12\\.\\./);
+  assert.match(safe[1], /DISAGREES/, 'the diagnostic verdict remains visible');
+  assert.match(safe[3], /UNREADABLE/, 'parse failures remain visible');
+  assert.equal(safe[4], lines[4]);
+});
+
+test('--show-coordinates preserves the complete GPS diagnostic report', () => {
+  const lines = ['lat 45.123, lng -92.456', 'DMS "N45 7.3800"', 'hash "c0w3hf"'];
+  assert.deepEqual(redactGpsLines(lines, true), lines);
 });

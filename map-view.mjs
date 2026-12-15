@@ -3275,6 +3275,27 @@ function setCameraPlacement(cameraId, at) {
     });
 }
 
+/**
+ * Open a camera from its dashboard card. Cameras without GPS still get a
+ * useful route into the map: frame the known property features and arm the
+ * existing placement tool instead of requiring a pin that does not exist.
+ */
+function findCameraOnMap(c) {
+  showCameraPanel(c);
+  const hasPoint = Number.isFinite(c.lat) && Number.isFinite(c.lng);
+  if (hasPoint) {
+    ({ centre, zoom } = frameFor([[c.lng, c.lat]]));
+    draw();
+    return;
+  }
+  if (framePoints.length) ({ centre, zoom } = frameFor(framePoints));
+  placePick = { cameraId: c.id };
+  mapEl.classList.add('placing');
+  selPanel.appendChild(el('div', 'kind',
+    'This camera has not supplied GPS coordinates. Pan and zoom to its location, then click the map to place its pin. The placement will be saved separately from GPS.'));
+  draw();
+}
+
 /** A camera's card, in the same panel. */
 function showCameraPanel(c) {
   closeStandForm();

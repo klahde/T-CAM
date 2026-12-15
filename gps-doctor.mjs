@@ -118,6 +118,17 @@ const fixPoint = fix => {
   return Array.isArray(c) ? pt(c[1], c[0]) : null;
 };
 
+/** Hide every line that contains exact coordinates or a reversible location encoding. */
+export function redactGpsLines(lines, showCoordinates = false) {
+  if (showCoordinates) return [...lines];
+  return lines.map(line => line
+    .replace(/\b(lat|lng)\s+-?\d+(?:\.\d+)?/g, '$1 [hidden]')
+    .replace(/\bDMS\s+"[^"]*"\s*\/\s*"[^"]*"/g, 'DMS [hidden]')
+    .replace(/\bhash\s+"[^"]+"/g, 'hash [hidden]')
+    .replace(/\bcell\s+[-\d.]+\.\.[-\d.]+,\s*[-\d.]+\.\.[-\d.]+/g, 'cell [hidden]')
+  );
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const val = (f, d) => {
@@ -127,6 +138,10 @@ function main() {
   const OUT = path.resolve(val('--out', process.env.SPYPOINT_OUT || './spypoint-data'));
   const WANT = val('--camera', null);
   const want = WANT?.toLowerCase() ?? null;
+  // Camera GPS is private property-location data. Hide exact coordinates,
+  // DMS strings and geohashes unless the owner explicitly opts in.
+  const showCoordinates = argv.includes('--show-coordinates');
+  const printReport = lines => console.log(redactGpsLines(lines, showCoordinates).join('\n') + '\n');
 
   const rawFile = path.join(OUT, 'cameras.raw.json');
   let raw, mtime;
@@ -179,7 +194,7 @@ function main() {
 
   try {
     const rowFor = db.prepare(
-      'SELECT lat, lng, gps_fix, updated_at FROM cameras WHERE id = ?');
+      'SELECT lat, lng, gps_fix, placed_lat, placed_lng, updated_at FROM cameras WHERE id = ?');
     const RULE = '='.repeat(64);
     console.log(`raw file written ${mtime.toISOString()} `
       + `(${Math.round((Date.now() - mtime) / 36e5)}h ago)\n`);
@@ -246,7 +261,7 @@ function main() {
       if (!row) {
         say('');
         say('NOT IN THE DATABASE - this camera has never synced to it.');
-        console.log(out.join('\n') + '\n');
+        printReport(out);
         continue;
       }
       const stored = pt(row.lat, row.lng);
@@ -344,7 +359,7 @@ function main() {
           }
         }
       }
-      console.log(out.join('\n') + '\n');
+      printReport(out);
     }
   } finally {
     db.close();

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   openDb, upsertCamera, upsertPhoto, upsertBuck, addDetection, groupVisits, allVisits,
-  visitById, photosForVisit, reviewVisit, detectionsForVisit, updateDetection,
+  visitById, photosForVisit, reviewVisit, recentReviewActions, detectionsForVisit, updateDetection,
   deleteDetection, allBucks, recentDetectionCounts, VISIT_GAP_SECONDS,
   SPECIES, VENDOR_SPECIES, speciesFromVendorWord,
 } from '../db.mjs';
@@ -259,6 +259,26 @@ test('tagging and reviewing a visit over HTTP', async t => {
   assert.equal(done.status, 200);
   const after = await (await json('GET', '/api/visits?unreviewed=1')).json();
   assert.equal(after.remaining, 1);
+  const recent = await (await json('GET', '/api/recently-reviewed?limit=10')).json();
+  assert.equal(recent.visits.length, 1, 'the reviewed visit appears in recovery history');
+  assert.equal(recent.visits[0].id, visit.id);
+  assert.equal(recent.visits[0].camera_name, 'Oak Ridge');
+
+  const audit = await (await json('GET', '/api/review-audit')).json();
+  assert.equal(audit.actions.length, 1);
+  assert.equal(audit.actions[0].visit_id, visit.id);
+  assert.equal(audit.actions[0].reviewed, 1);
+  assert.equal(audit.actions[0].source, `/api/visits/${visit.id}/review`);
+  assert.ok(!('ip' in audit.actions[0]), 'the audit does not retain IP addresses');
+
+  const restored = await json('POST', `/api/visits/${visit.id}/review`, { reviewed: false });
+  assert.equal(restored.status, 200);
+  const history = await (await json('GET', '/api/review-audit?limit=2')).json();
+  assert.equal(history.actions.length, 2);
+  assert.equal(history.actions[0].reviewed, 0, 'restoring a visit is also audited');
+  assert.equal(history.actions[1].reviewed, 1);
+  const afterRestore = await (await json('GET', '/api/recently-reviewed?limit=10')).json();
+  assert.equal(afterRestore.visits.length, 0, 'a restored visit leaves the recently reviewed list');
 });
 
 test("the camera's claim arrives as a suggestion, not a tag", async t => {

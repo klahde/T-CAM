@@ -79,7 +79,9 @@ are never written to disk, never logged, and never stored in this repo.
 | `node serve.mjs` | Serves everything from the database at http://127.0.0.1:8787 |
 | `node serve.mjs --open` | The same, and opens a browser |
 | `node serve.mjs --host 0.0.0.0` | Also reachable from a phone on the same Wi-Fi |
-| `node gps-doctor.mjs --camera "NAME"` | A camera's pin is in the wrong place — says which of the API, the sync or the database is lying |
+| `node gps-doctor.mjs --camera "NAME"` | Diagnose a camera pin mismatch; exact GPS is hidden in the report by default |
+| `node gps-doctor.mjs --camera "NAME" --show-coordinates` | The same diagnostic with exact coordinates, DMS and geohash revealed — keep the output private |
+| `node --test` | Run the full automated test suite |
 | `node spypoint-sync.mjs --provider <id>` | Sync a different camera brand |
 | `node check-crops.mjs` | Why is a field scan not working? Walks the satellite path one step at a time |
 
