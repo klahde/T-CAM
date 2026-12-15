@@ -261,18 +261,19 @@ test('a trailing flag falls back to the default instead of throwing', () => {
 });
 
 
-test('GPS diagnostics redact coordinates, DMS, and geohashes by default', () => {
+test('GPS diagnostics redact exact values but preserve diagnostic findings', () => {
   const lines = [
     '  [0] 2026-12-15T10:00:00Z lat 45.123, lng -92.456 <- picked',
-    '        DMS "N45 7.3800" / "W92 27.3600" -> lat 45.123000, lng -92.456000',
+    '        DMS "N45 7.3800" / "W92 27.3600" -> lat 45.123000, lng -92.456000 DISAGREES',
     '        hash "c0w3hf" -> cell 45.12..45.13, -92.46..-92.45',
+    '        DMS UNREADABLE',
     'our normalizer picks: NO POSITION',
   ];
   const safe = redactGpsLines(lines);
-  assert.equal(safe[0], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
-  assert.equal(safe[1], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
-  assert.equal(safe[2], '  [exact coordinate details hidden; pass --show-coordinates to reveal]');
-  assert.equal(safe[3], lines[3]);
+  assert.doesNotMatch(safe.join('\\n'), /45\\.123|-92\\.456|N45 7\\.3800|W92 27\\.3600|c0w3hf|45\\.12\\.\\./);
+  assert.match(safe[1], /DISAGREES/, 'the diagnostic verdict remains visible');
+  assert.match(safe[3], /UNREADABLE/, 'parse failures remain visible');
+  assert.equal(safe[4], lines[4]);
 });
 
 test('--show-coordinates preserves the complete GPS diagnostic report', () => {
