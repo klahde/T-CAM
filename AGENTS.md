@@ -4,9 +4,12 @@ Read these before making changes:
 
 1. docs/state-of-play.md — verified current behaviour, completed work, and what remains.
 2. docs/design.md — settled design decisions and their reasoning. Do not relitigate a decision without new evidence.
-3. README.md — user-facing purpose, commands, and safety expectations.
-4. CLAUDE.md — detailed architecture, platform-specific traps, and test guidance. Its guidance applies to Codex too.
-5. docs/codex-handoff.md — current context for the active user's local setup and immediate next work.
+3. docs/product-vision.md — the user's complete product goals and non-negotiable product principles.
+4. docs/roadmap.md — phased priorities, dependencies, and acceptance criteria.
+5. docs/environmental-intelligence.md — required 24-hours-before/at/24-hours-after weather, solar, and lunar data design.
+6. README.md — user-facing purpose, commands, and safety expectations.
+7. CLAUDE.md — detailed architecture, platform-specific traps, and test guidance. Its guidance applies to Codex too.
+8. docs/codex-handoff.md — current context for the active user's local setup and immediate next work.
 
 ## Working style
 
@@ -17,6 +20,7 @@ Read these before making changes:
 - Update docs/state-of-play.md when a feature is completed, including how it was verified. Update docs/design.md only for a genuinely new or changed design decision.
 - Do not claim a feature was tested in a real browser, with real cameras, or against live services unless that test was actually performed.
 - Ask one concise question only when a required product decision cannot safely be inferred. Otherwise proceed with sensible, reversible choices.
+- Inspect existing capabilities before implementing roadmap items. The map, camera-facing, manual pin correction, stands, weather, terrain, and planning already have substantial implementations; extend them rather than duplicating them.
 
 ## Privacy and data safety — critical
 
@@ -32,7 +36,7 @@ This is a public GitHub repository, but actual camera data is private.
 
 ## Preserve the local security setting
 
-The user's local Start-TrailCam.ps1 contains an intentional, uncommitted security change: it binds the server to 127.0.0.1 rather than 0.0.0.0. Preserve it. Do not overwrite it, revert it, or broaden network exposure. The server should remain local-only unless the user explicitly asks otherwise.
+The user's local Start-TrailCam.ps1 contains an intentional, uncommitted security change: it binds the server to 127.0.0.1 rather than 0.0.0.0. Preserve it. Do not overwrite it, revert it, or broaden network exposure. The server should remain local-only unless the user explicitly approves a different access design.
 
 ## Architecture and implementation constraints
 
@@ -42,6 +46,8 @@ The user's local Start-TrailCam.ps1 contains an intentional, uncommitted securit
 - Keep machine-generated camera-AI claims distinct from human-confirmed detections. Never silently promote a machine guess into a human sighting.
 - Do not infer a buck's identity from image similarity or automatically merge individual deer. Buck identity is manually confirmed by the user.
 - Missing data means unknown, not zero. Avoid plausible-looking guesses when a provider does not supply a field.
+- Keep forecast weather distinct from observed historical weather. Environmental context must retain source, units, timestamp, location basis, and completeness/quality.
+- Camera direction describes the camera's field of view, not deer travel direction. Camera sightings do not prove a path between cameras or a stand.
 - For generated browser scripts/templates, follow escaping and compilation rules in CLAUDE.md; page-script tests are important.
 - Restart the server after source changes because page templates are assembled at startup.
 
