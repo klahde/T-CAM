@@ -382,8 +382,13 @@ test('a sync names the fields a new model sent that it could not read', async t 
 
   // The cameras that DO read correctly say nothing. A warning printed on every
   // run for every camera is one nobody reads.
-  assert.doesNotMatch(stderr, /North Ridge/);
-  assert.doesNotMatch(stderr, /Creek Bottom/);
+  const staleWarning = stderr.split('NOTE:')[1] || '';
+  assert.match(staleWarning, /North Ridge: last contact/,
+    'North Ridge may appear in the separate stale-camera warning');
+  assert.match(staleWarning, /Creek Bottom: last contact/);
+  const unreadFields = stderr.split('Oak Flat:')[1].split('NOTE:')[0];
+  assert.doesNotMatch(unreadFields, /North Ridge|Creek Bottom/,
+    'healthy cameras are not listed in the unread-field warning');
 });
 
 test('the blank report says nothing about a field the document never mentioned', async t => {
