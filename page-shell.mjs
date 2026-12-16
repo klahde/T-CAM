@@ -15,7 +15,7 @@
 
 export const PAGES = [
   ['/', 'Map'], ['/tonight', 'Tonight'], ['/plan', 'Plan a day'], ['/review', 'Review'],
-  ['/bucks', 'Deer'], ['/reports', 'Reports'], ['/food', 'Deer food'], ['/spots', 'New spots'], ['/almanac', 'Weather history'],
+  ['/bucks', 'Deer'], ['/season', 'My season'], ['/gameplan', 'Game plan'], ['/reports', 'Reports'], ['/food', 'Deer food'], ['/spots', 'New spots'], ['/almanac', 'Weather history'],
   ['/journal', 'Journal'], ['/import', 'Load a card'],
 ];
 const ON_BAR = ['/', '/tonight', '/plan', '/review'];
@@ -49,7 +49,7 @@ export const shellStyles = `
   .pgnav a[aria-current] { color: var(--ink); font-weight: 650; }
   .tabbar { display: none; }
   /* Someone the owner shared this with: they see it all and can change none of it. */
-  .visitor .editor, .visitor .pgnav [href="/review"], .visitor .tabbar [href="/review"], .visitor [href="/import"] { display: none !important; }
+  .visitor .editor, .visitor .pgnav [href="/review"], .visitor .tabbar [href="/review"], .visitor [href="/import"], .visitor [href="/gameplan"] { display: none !important; }
   .visitor body > header > b::after, .visitor #topbar h1::after { content: 'View only'; margin-left: 8px; padding: 0 8px; border: 1px solid currentColor;
            border-radius: 999px; font: 600 11px/1.4 ui-sans-serif, system-ui, sans-serif; vertical-align: middle; white-space: nowrap; opacity: .8; }
   .count { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 9px; text-align: center;
@@ -67,8 +67,8 @@ export const shellStyles = `
     .tabbar .more { flex: 1 1 0; }
     .tabbar summary { list-style: none; }
     .tabbar summary::-webkit-details-marker { display: none; }
-    .tabbar .more > div { position: absolute; right: 8px; bottom: calc(100% + 8px); min-width: 190px;
-              background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    .tabbar .more > div { position: absolute; right: 8px; bottom: calc(100% + 8px); min-width: 190px; max-height: calc(100dvh - 80px); overflow-y: auto;
+              background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
               box-shadow: 0 8px 26px rgba(0,0,0,.3); }
     .tabbar .more > div a { display: block; padding: 13px 16px; font-size: 16px; border-bottom: 1px solid var(--line); }
     .tabbar .more > div a:last-child { border-bottom: 0; }

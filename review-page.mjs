@@ -83,6 +83,7 @@ ${headMeta}
                    border: 2px solid transparent; border-radius: 5px; overflow: hidden;
                    background: #000; }
   .frames button.on { border-color: var(--accent); }
+  .under { margin-top: 8px; } .under button { font: 600 14px/1 inherit; font-family: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; cursor: pointer; } .is .cmp { color: var(--accent); font-size: 13px; padding: 6px 0; }
   .frames img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
   .side { display: flex; flex-direction: column; gap: 14px; }
@@ -171,6 +172,7 @@ let visit = null;      // the one on screen
 let frame = 0;         // which photo of it
 let bucks = D.bucks || [];
 let busy = false;
+let STARS = new Set(); // photos kept as favorites
 let sorting = location.hash === '#sort';     // going back over deer tagged before buck and doe existed
 addEventListener('hashchange', () => { sorting = location.hash === '#sort'; loadQueue(); });
 
@@ -387,6 +389,12 @@ function render() {
     if (Math.abs(moved) > 45 && to >= 0 && to < visit.photos.length) { frame = to; render(); }
   }, { passive: true });
   left.appendChild(stage);
+  if (photo && photo.file) {
+    const row = el('div', 'under'), b = el('button'), on = STARS.has(photo.id); b.type = 'button';
+    b.textContent = on ? '\u2605 Favorite' : '\u2606 Keep as a favorite'; b.setAttribute('aria-pressed', String(on));
+    b.onclick = async () => { try { await api('POST', '/api/photos/' + encodeURIComponent(photo.id) + '/star', { on: !on }); on ? STARS.delete(photo.id) : STARS.add(photo.id); render(); } catch (err) { toast(err.message, true); } };
+    row.appendChild(b); left.appendChild(row);
+  }
   mainEl.appendChild(left);
 
   // ---- what is in it -------------------------------------------------
@@ -703,6 +711,7 @@ function whichDeer(d) {
       setTag(d, { buckId: s.value ? Number(s.value) : null });
     };
     box.appendChild(s);
+    const a = el('a', 'cmp', 'Compare photos side by side'); a.href = '/compare#tag=' + d.id; box.appendChild(a);
   }
   return box;
 }
@@ -794,6 +803,7 @@ addEventListener('keydown', e => {
   }
 });
 
+api('GET', '/api/stars').then(list => { STARS = new Set(list); if (visit && list.length) render(); }).catch(() => {});
 loadQueue().catch(err => {
   mainEl.appendChild(el('div', 'done', 'Could not load visits: ' + err.message));
 });

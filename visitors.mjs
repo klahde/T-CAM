@@ -29,8 +29,8 @@ export function isVisitor(req, out) {
   return !owner || login !== owner;
 }
 
-/** Pages that are nothing but changing things. */
-export const OWNER_PAGES = ['/review', '/review/', '/import'];
+/** Pages that are nothing but changing things, and the one made of locations. */
+export const OWNER_PAGES = ['/review', '/review/', '/import', '/gameplan'];
 export const VIEW_ONLY = 'This is view only. Just the owner can change things.';
 
 /** Marks a page as a visitor's, which hides what they cannot use (page-shell.mjs). */

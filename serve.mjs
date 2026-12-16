@@ -69,6 +69,12 @@ import { dayPlan } from './day-blocks.mjs';
 import { shareReport, shareName } from './share-report.mjs';
 import { foodReport, foodPng } from './food.mjs';
 import { foodHtml } from './food-page.mjs';
+import { comparable, answer, undoAnswer } from './compare.mjs';
+import { compareHtml } from './compare-page.mjs';
+import { recap, star, starred } from './season-recap.mjs';
+import { seasonHtml } from './season-page.mjs';
+import { gamePlan } from './game-plan.mjs';
+import { gamePlanHtml } from './game-plan-page.mjs';
 import { pushKeys, phones, addPhone, dropPhone, isDead, push } from './push.mjs';
 import { FORWARDED, isVisitor, OWNER_PAGES, VIEW_ONLY, forVisitor } from './visitors.mjs';
 import { WEAPONS, weaponFor, rifleWeek } from './hunt-season.mjs';
@@ -840,7 +846,8 @@ export function createServer({ out = OPT.out } = {}) {
         return send(res, 200, 'text/html; charset=utf-8', planHtml());
       }
       const simple = req.method === 'GET'
-        && { '/almanac': almanacHtml, '/reports': reportsHtml, '/spots': spotsHtml, '/food': foodHtml }[url.pathname];
+        && { '/almanac': almanacHtml, '/reports': reportsHtml, '/spots': spotsHtml, '/food': foodHtml,
+          '/compare': compareHtml, '/season': seasonHtml, '/gameplan': gamePlanHtml }[url.pathname];
       if (simple) return send(res, 200, 'text/html; charset=utf-8', simple());
       if (req.method === 'GET' && url.pathname === '/import') {
         return send(res, 200, 'text/html; charset=utf-8', importHtml());
@@ -1363,6 +1370,34 @@ export function createServer({ out = OPT.out } = {}) {
       // browser is the only JPEG decoder in the house — see phash.mjs) and
       // posts it here. Validated by shape, so a future algorithm's hashes
       // cannot slip in and be compared against this one's.
+      const starMatch = url.pathname.match(/^\/api\/photos\/(.+)\/star$/);
+      if (starMatch && req.method === 'POST') {
+        const b = await readJson(req);
+        try { return sendJson(res, 200, star(db, decodeURIComponent(starMatch[1]), b.on !== false)); } catch (err) {
+          return sendJson(res, 404, { error: err.message });
+        }
+      }
+      if (req.method === 'GET' && url.pathname === '/api/stars') return sendJson(res, 200, starred(db));
+      if (req.method === 'GET' && url.pathname === '/api/season') {
+        const y = url.searchParams.get('year');
+        if (y !== null && !/^20\d\d$/.test(y)) return sendJson(res, 400, { error: 'a year looks like 2026' });
+        return sendJson(res, 200, recap(db, { year: y === null ? null : Number(y) }));
+      }
+      if (req.method === 'GET' && url.pathname === '/api/gameplan') {
+        if (res.visitor) return sendJson(res, 403, { error: VIEW_ONLY });
+        try { return sendJson(res, 200, gamePlan(db, { date: url.searchParams.get('date') })); } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+      if (url.pathname === '/api/compare') {
+        if (req.method === 'GET') return sendJson(res, 200, { ...comparable(db), stars: starred(db) });
+        if (req.method === 'POST') {
+          const b = await readJson(req);
+          try { return sendJson(res, 200, b.undo ? undoAnswer(db) : answer(db, { a: Number(b.a), b: Number(b.b), same: b.same === true, keep: b.keep ?? null })); } catch (err) {
+            return sendJson(res, 400, { error: err.message });
+          }
+        }
+      }
       const phashMatch = url.pathname.match(/^\/api\/photos\/(.+)\/phash$/);
       if (phashMatch && req.method === 'POST') {
         const b = await readJson(req);

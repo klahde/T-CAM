@@ -107,6 +107,9 @@ are never written to disk, never logged, and never stored in this repo.
 | `/tonight` | One screen: which stand, the walk in, when to leave, log the sit |
 | `/plan` | Pick a day: every stand ranked for that morning and evening |
 | `/bucks` | Every deer you have named, bucks and does: where, when, and in what weather |
+| `/compare` | Two deer side by side, to decide whether they are the same one |
+| `/season` | One fall added up, with your favorite photos |
+| `/gameplan` | The whole property for one day, to print. Only the owner can open it |
 | `/reports` | Alerts, then a week, 30 days or a season of what the cameras saw. Prints |
 | `/spots` | Places worth walking for a new stand or camera, after 30 watched days |
 | `/almanac` | Weather for any date since 2016, the moon, and how far ahead the wind forecast has held |
@@ -253,6 +256,27 @@ and deer names are left out unless you tick them.
 **On your phone:** open TrailCam from its home-screen icon, then Reports, then
 **Turn on alerts on this device**. An iPhone allows this only from the icon, not
 from a Safari tab.
+
+### Two deer side by side
+
+**Compare photos side by side** is on the Deer page, on each deer, and in Review.
+Pinch or scroll to zoom, drag to move, **Flip** to turn one around, and
+**Brighten** for night photos. Then say **Same deer** or **Different**. You decide:
+nothing is matched for you, and the order photos are offered in is only the same
+number of points first, then closest in time. **Undo** takes back the last answer.
+
+If both already have names, it asks which one is right and moves every visit to it.
+
+### Favorites and the season
+
+The star on a photo, in Review, Compare or a deer's page, keeps it on **My
+season**, with that fall's totals, deer you know, biggest days and best sit.
+
+### The game plan
+
+**Game plan** puts every stand on one sheet for one day, starting with the next
+rifle opener: which stands suit each wind, a sketch map, the walk in, when to
+leave, deer and food nearby. **Print or save** makes a paper copy or a PDF.
 
 ### Deer food
 

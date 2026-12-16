@@ -937,6 +937,22 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 26,
+    name: 'starred photos, and deer you said are not the same',
+    up: db => {
+      db.exec(`
+        CREATE TABLE favorites (
+          photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE, at TEXT NOT NULL
+        );
+        CREATE TABLE deer_apart (
+          a INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
+          b INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
+          at TEXT NOT NULL, PRIMARY KEY (a, b), CHECK (a < b)
+        );
+      `);
+    },
+  },
 ];
 
 export const STAND_TYPES = ['stand', 'tripod', 'ground-blind', 'box-blind', 'saddle', 'other'];

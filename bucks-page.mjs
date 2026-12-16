@@ -36,12 +36,22 @@ async function api(method, url, body) {
   return data;
 }
 
+/** A star keeps a photo on the My season page. */
+let STARS = new Set();
+function starButton(id) {
+  const b = el('button', 'star editor'); b.type = 'button';
+  const show = () => { const on = STARS.has(id); b.textContent = on ? '\u2605' : '\u2606'; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Remove from favorites' : 'Keep in favorites'); };
+  b.onclick = async () => { const on = !STARS.has(id); try { await api('POST', '/api/photos/' + encodeURIComponent(id) + '/star', { on }); on ? STARS.add(id) : STARS.delete(id); show(); } catch (err) { b.title = 'Not saved: ' + err.message; } };
+  show(); return b;
+}
+
 let turn = 0;          // a slow answer must not draw over a later click
 
 async function route() {
   const mine = ++turn;
   const id = Number(location.hash.slice(1)) || null;
   try {
+    if (id) STARS = new Set(await api('GET', '/api/stars').catch(() => []));
     const data = await api('GET', id ? '/api/bucks/' + id + '/profile' : '/api/bucks/summary');
     if (mine !== turn) return;
     if (id) renderBuck(data); else renderList(data);
@@ -82,8 +92,9 @@ function renderList(bucks) {
     if (b.visits) a.appendChild(el('span', null, 'last seen ' + date(b.lastSeen) + ' at ' + b.lastCamera));
     list.appendChild(a);
   }
-  main.replaceChildren(list);
+  main.replaceChildren(compareLink('', 'Compare two deer side by side'), list);
 }
+function compareLink(hash, text) { const a = el('a', 'cmp', text); a.href = '/compare' + hash; return a; }
 
 function gap(min) {
   if (min < 60) return plural(min, 'minute');
@@ -203,6 +214,7 @@ function aboutCard(b) {
   c.appendChild(nameRow(b));
   if (b.sex !== 'doe') c.appendChild(pointsRow(b));
   if (b.visits) {
+    c.appendChild(compareLink('#deer=' + b.id, 'Compare photos side by side'));
     const g = el('div', 'grid');
     const cell = (label, value) => {
       const d = el('div');
@@ -311,8 +323,8 @@ function historyCard(b) {
       const img = el('img');
       img.src = s.file; img.loading = 'lazy';
       img.alt = b.name + ' at ' + s.cameraName;
-      img.onerror = () => img.remove();
-      li.appendChild(img);
+      const open = el('a'); open.href = '/compare#deer=' + b.id + '&photo=' + encodeURIComponent(s.photoId); open.setAttribute('aria-label', 'Look closer'); img.onerror = () => open.remove();
+      open.appendChild(img); li.appendChild(open);
     }
     const t = el('div');
     t.appendChild(el('b', null, s.cameraName));
@@ -325,6 +337,7 @@ function historyCard(b) {
         + (p.sameCamera ? ', same camera' : p.metres === null ? ', another camera' : ', ' + far(p.metres) + ' away')));
     }
     li.appendChild(t);
+    if (s.file) li.appendChild(starButton(s.photoId));
     list.appendChild(li);
   }
   c.appendChild(list);
@@ -388,6 +401,8 @@ ${headMeta}
   .times { list-style: none; margin: 12px 0 0; padding: 0; } .times a { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 16px; }
   .times i { grid-column: 1 / -1; font-style: normal; color: var(--muted); font-size: 14px; } .times span { font-weight: 650; } .times .ok { color: var(--accent); } .times .warn { color: var(--muted); }
   .near { margin: 0 0 8px; }
+  .cmp { align-self: flex-start; display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); margin-bottom: 4px; }
+  .star { margin: 0 0 0 auto; align-self: flex-start; min-width: 44px; padding: 6px; font-size: 20px; line-height: 1; } .star[aria-pressed=true] { color: #b07a00; }
   .buck { display: flex; flex-direction: column; color: var(--ink); }
   .buck:hover { border-color: var(--accent); }
   .buck b { font-size: 18px; overflow-wrap: anywhere; }

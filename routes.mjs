@@ -86,6 +86,15 @@ export function routeLength(points) {
   return Math.round(m);
 }
 
+function* along(points, step = 10) {
+  for (let i = 0; i < points.length; i++) {
+    yield points[i];
+    const a = points[i], b = points[i + 1];
+    const n = b ? Math.ceil(distanceM(a[1], a[0], b[1], b[0]) / step) : 0;
+    for (let k = 1; k < n; k++) yield [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n];
+  }
+}
+
 /**
  * Does walking this route put scent on a target, given a wind?
  *
@@ -95,6 +104,10 @@ export function routeLength(points) {
  * Returns the worst offending point rather than a bare yes/no, because "your
  * walk blows across the stand for the last 120 m" is something you can act on
  * and "dirty" is not.
+ *
+ * You leave scent the whole way, not just where the line was tapped, so each
+ * straight stretch is checked every ten metres. Standing at the target is not
+ * walking past it, and has no direction, so the last metre does not count.
  */
 export function scentReaches(points, target, windFromDeg, {
   halfAngleDeg = CONE_HALF_ANGLE_DEG, reachM = CONE_REACH_M,
@@ -102,9 +115,9 @@ export function scentReaches(points, target, windFromDeg, {
   if (!Number.isFinite(windFromDeg)) return null;   // unknown wind, unknown answer
   const downwind = (windFromDeg + 180) % 360;
   let worst = null;
-  for (const [lng, lat] of points) {
+  for (const [lng, lat] of along(points)) {
     const d = distanceM(lat, lng, target.lat, target.lng);
-    if (d > reachM) continue;
+    if (d > reachM || d < 1) continue;
     const toTarget = bearing(lat, lng, target.lat, target.lng);
     const off = angleBetween(downwind, toTarget);
     if (off > halfAngleDeg) continue;
