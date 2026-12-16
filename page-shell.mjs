@@ -15,7 +15,7 @@
 
 export const PAGES = [
   ['/', 'Map'], ['/tonight', 'Tonight'], ['/plan', 'Plan a day'], ['/review', 'Review'],
-  ['/bucks', 'Deer'], ['/reports', 'Reports'], ['/spots', 'New spots'], ['/almanac', 'Weather history'],
+  ['/bucks', 'Deer'], ['/reports', 'Reports'], ['/food', 'Deer food'], ['/spots', 'New spots'], ['/almanac', 'Weather history'],
   ['/journal', 'Journal'], ['/import', 'Load a card'],
 ];
 const ON_BAR = ['/', '/tonight', '/plan', '/review'];

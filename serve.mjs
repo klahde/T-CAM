@@ -67,6 +67,9 @@ import { groundsFrom, describeGround, resolveHomeGround } from './grounds.mjs';
 import { windsForStand } from './coverage.mjs';
 import { dayPlan } from './day-blocks.mjs';
 import { shareReport, shareName } from './share-report.mjs';
+import { foodReport, foodPng } from './food.mjs';
+import { foodHtml } from './food-page.mjs';
+import { pushKeys, phones, addPhone, dropPhone, isDead, push } from './push.mjs';
 import { FORWARDED, isVisitor, OWNER_PAGES, VIEW_ONLY, forVisitor } from './visitors.mjs';
 import { WEAPONS, weaponFor, rifleWeek } from './hunt-season.mjs';
 import { calibration, windAccuracy, standPerformance, summary as sitSummary } from './sit-journal.mjs';
@@ -837,7 +840,7 @@ export function createServer({ out = OPT.out } = {}) {
         return send(res, 200, 'text/html; charset=utf-8', planHtml());
       }
       const simple = req.method === 'GET'
-        && { '/almanac': almanacHtml, '/reports': reportsHtml, '/spots': spotsHtml }[url.pathname];
+        && { '/almanac': almanacHtml, '/reports': reportsHtml, '/spots': spotsHtml, '/food': foodHtml }[url.pathname];
       if (simple) return send(res, 200, 'text/html; charset=utf-8', simple());
       if (req.method === 'GET' && url.pathname === '/import') {
         return send(res, 200, 'text/html; charset=utf-8', importHtml());
@@ -1801,6 +1804,21 @@ export function createServer({ out = OPT.out } = {}) {
         try { return sendJson(res, 200, { kinds: setKind(db, String(b.kind), b.on === true) }); }
         catch (err) { return sendJson(res, 400, { error: err.message }); }
       }
+      // Alerts on the phone itself. A visitor is stopped before this by the rule
+      // that they may not change anything, and has no use for the key.
+      if (url.pathname === '/api/push') {
+        if (res.visitor) return sendJson(res, 403, { error: VIEW_ONLY });
+        if (req.method === 'GET') return sendJson(res, 200, { key: pushKeys(db).publicKey, phones: phones(db).length });
+        const b = await readJson(req), endpoint = String(b.endpoint ?? '');
+        if (req.method === 'DELETE') return sendJson(res, 200, { removed: dropPhone(db, endpoint) });
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'GET, POST or DELETE' });
+        if (isDead(db, endpoint)) return sendJson(res, 200, { on: false, again: true });
+        try { addPhone(db, b); } catch (err) { return sendJson(res, 400, { error: err.message }); }
+        if (b.quiet) return sendJson(res, 200, { on: true });
+        const r = await push(db, { key: 'test', title: 'TrailCam alerts are on', body: 'This is what an alert will look like.', href: '/reports' }, { only: new URL(endpoint).href });
+        if (r.gone) return sendJson(res, 200, { on: false, again: true });
+        return r.sent ? sendJson(res, 200, { on: true, sent: true }) : sendJson(res, 502, { error: r.failed[0] });
+      }
       if (req.method === 'GET' && url.pathname === '/api/alerts') {
         const alerts = listAlerts(db);
         return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length, kinds: kindsFor(db), backups: fact(db, 'backups') });
@@ -1814,6 +1832,12 @@ export function createServer({ out = OPT.out } = {}) {
         const now = Number(url.searchParams.get('now')) || Date.now();
         const pick = dailyPick(db, await readPlan(out), { now, rank: rankSits });
         return sendJson(res, 200, { pick, line: pick && pickLine(pick) });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/food') return sendJson(res, 200, foodReport(db));
+      const foodMap = req.method === 'GET' && /^\/api\/food\/(\d{1,2})\.png$/.exec(url.pathname);
+      if (foodMap) {
+        const png = foodPng(db, Number(foodMap[1]));
+        return png ? send(res, 200, 'image/png', png) : sendJson(res, 404, { error: 'no food map for that ground' });
       }
       if (url.pathname === '/api/spots') {
         if (req.method === 'GET') return sendJson(res, 200, suggestSpots(db));

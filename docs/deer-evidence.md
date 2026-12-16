@@ -336,6 +336,23 @@ bar, for the same reason, that `sit-journal.mjs` refuses below.
 - **Harvest** dramatically reduces available food and changes travel patterns.
   Tier **C**.
 
+- **Rogers, Mooty & Dawson 1981, USDA Forest Service GTR NC-65** — a review of
+  deer foods in northern Minnesota, Wisconsin and Michigan. Winter: woody browse
+  is the bulk of the diet, cedar is preferred, and fir, spruce and pine needles
+  are poor food. Spring: new green growth is **over 90 %** of the diet, and open
+  ground greens up before the woods. Summer: leaves, with young aspen shoots
+  preferred in northern Wisconsin. Deer on farm ground in Minnesota dug for food
+  through **shallow** snow. Tier **B** for the region; stomach contents and
+  feeding signs, so it says what was eaten, not what was best.
+- **Craven & Hygnstrom, *Deer*, in Prevention and Control of Wildlife Damage** —
+  corn, soybeans, small grains and alfalfa are readily eaten when available;
+  fruits and nuts, "especially acorns", are seasonally very important. Tier **C**.
+- **My Wisconsin Woods** (R. Horton) — winter browse here is mainly white cedar,
+  red maple, mountain ash, dogwoods and aspen; cherry and apple give fruit. Tier **C**.
+
+The Deer food page (`food.mjs`) uses these only to say what to look for in a
+season. It scores nothing.
+
 The app already stores field polygons with a crop type **and a cut date**, and
 scored none of it. A cut date is the single most informative food fact on the
 property and it was sitting unused.

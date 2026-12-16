@@ -234,6 +234,14 @@ export const mapStyles = `
   /* Below the top bar, which is FIXED at z-index 20 while #map is a stacking
      context at z-index 0 — so nothing in here can ever be drawn over it, and a
      bar at top:10px is simply hidden. Same 52px the tool tree uses. */
+  #foodbar { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); z-index: 8; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+             width: max-content; max-width: min(720px, calc(100% - 16px)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+             padding: 8px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.3); font: 500 13px/1.3 ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
+  #foodbar[hidden] { display: none; }
+  #foodbar button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; min-width: 32px; min-height: 32px; padding: 0; }
+  #foodbar i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; border: 1px solid rgba(0,0,0,.35); }
+  #foodbar a { color: var(--accent); }
+  #foodbar p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
   #heatbar { position: absolute; left: 50%; top: 52px; transform: translateX(-50%);
              z-index: 8; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
              width: max-content; max-width: min(720px, calc(100% - 16px));
@@ -897,11 +905,13 @@ export const mapMarkup = String.raw`
             <button id="findOwner" type="button">Find an owner</button>
             <button id="propsBtn" type="button">Property boundaries</button>
             <button id="heatBtn" type="button">Deer activity</button>
+            <button id="foodBtn" type="button">Deer food</button>
           </div>
         </div>
         <div class="tt-leaf editor"><button id="offlineBtn" type="button">Save offline</button></div>
       </div>
     </div>
+    <div id="foodbar" hidden></div>
     <div id="heatbar" hidden>
       <b>Deer activity</b>
       <button class="x" id="heatOff" type="button" title="Stop shading" aria-label="Close deer activity">&times;</button>
@@ -995,6 +1005,7 @@ let radarOn = false;
 // shading. (No backtick may appear in this template. That is what broke it the
 // first time this comment was written.)
 let heatOn = false;
+let FOOD = null, foodOn = false;       // the /api/food answer, and whether it is being shown
 let HEAT = null;                      // the /api/patterns payload
 let ACTIVITY = null;                  // the /api/activity answer being drawn
 let RADAR = null;                // the served frame list, or null
@@ -1202,6 +1213,15 @@ function draw() {
         if (def.blend) ov.style.mixBlendMode = def.blend;
         place(ov);
       }
+    }
+  }
+  if (foodOn && FOOD) {
+    for (const m of FOOD.map) {
+      const im = new Image(), x = projX(m.west, zoom), y = projY(m.north, zoom);
+      im.alt = ''; im.src = m.url;
+      im.style.cssText = 'pointer-events:none;image-rendering:pixelated;max-width:none;left:' + (x - left) + 'px;top:' + (y - top) + 'px;width:'
+        + (projX(m.east, zoom) - x) + 'px;height:' + (projY(m.south, zoom) - y) + 'px';
+      tilesEl.appendChild(im);
     }
   }
   // Radar last, so weather sits over the ground and over every regulatory
@@ -6048,7 +6068,37 @@ function heatPaintScale() {
     + ' These are the spots cameras photographed, not everywhere deer went. Times are by the sun.';
 }
 
+/** What grows here (food.mjs), painted over the ground with its key. */
+async function foodSet(on) {
+  const bar = document.getElementById('foodbar'), btn = document.getElementById('foodBtn');
+  if (!bar) return;
+  foodOn = on; bar.hidden = !on; if (btn) btn.classList.toggle('on', on);
+  if (!on) { draw(); return; }
+  if (heatOn) heatSet(false);
+  if (window.innerWidth <= 520) document.getElementById('tooltree').classList.add('closed');
+  const shut = el('button', null, '\u00d7'); shut.type = 'button'; shut.setAttribute('aria-label', 'Close deer food'); shut.onclick = () => foodSet(false);
+  bar.replaceChildren(el('b', null, 'Deer food'), shut);
+  let said = '';
+  try {
+    const d = await (await fetch('/api/food')).json();
+    if (d.status === 'ready') {
+      FOOD = d;
+      for (const k of d.land) { const s = el('span', null, k.label), i = el('i'); i.style.background = 'rgb(' + k.color.join(',') + ')'; s.prepend(i); bar.appendChild(s); }
+      said = 'Crops as of the ' + d.year + ' season.';
+    } else said = 'Not read yet. The next daily sync gets it.';
+  } catch (err) { said = 'Could not load this.'; }
+  bar.appendChild(el('p', null, said));
+  const more = el('a', null, 'What it means'); more.href = '/food'; bar.lastChild.append(' ', more);
+  draw();
+}
+{
+  const b = document.getElementById('foodBtn');
+  if (b) b.onclick = () => foodSet(!foodOn);
+  if (location.hash === '#food' && D.live) foodSet(true);
+}
+
 function heatSet(on) {
+  if (on && foodOn) foodSet(false);
   heatOn = on && !!HEAT;
   heatBar.hidden = !heatOn;
   if (heatBtn) heatBtn.classList.toggle('on', heatOn);

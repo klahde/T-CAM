@@ -24,6 +24,58 @@ async function route() {
   } catch (err) { if (mine === turn) failed('read the reports', err); }
 }
 
+/** Alerts on this phone. The permission can only be asked for by a tap, and an iPhone allows it only from the home-screen icon. */
+function phoneAlerts() {
+  const c = el('div', 'phone editor'), said = el('p', 'note'), go = el('button', 'primary', 'Turn on alerts on this device'), off = el('button', null, 'Turn off');
+  said.setAttribute('role', 'status'); go.type = off.type = 'button'; go.hidden = off.hidden = true;
+  const row = el('div', 'row'); row.append(go, off);
+  c.append(el('h3', null, 'Pop-up alerts'), said, row);
+  const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+  const icon = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const bytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0));
+  let reg = null, sub = null;
+  const show = text => {
+    const no = Notification.permission === 'denied';
+    said.textContent = text || (no ? 'This device is set to block them. Turn them on for TrailCam in its Settings, under Notifications, then come back here.'
+      : sub ? 'On for this device. New alerts pop up after each sync.' : 'Off for this device.');
+    go.hidden = no; go.textContent = sub ? 'Send a test' : 'Turn on alerts on this device'; off.hidden = !sub;
+  };
+  if (iphone && !icon) { said.textContent = 'To get alerts here, open TrailCam from its icon on your home screen. No icon yet? Tap Share, then Add to Home Screen.'; return c; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { said.textContent = 'This browser cannot show them.'; return c; }
+  go.onclick = async () => {
+    go.disabled = off.disabled = true; let text = ''; said.textContent = 'One moment\u2026';
+    try {
+      // Asked first, before anything else is waited for, or the tap no longer counts.
+      if (await Notification.requestPermission() !== 'granted') throw new Error('this device did not allow alerts');
+      const { key } = await api('GET', '/api/push');
+      // A new address is now and then refused at first. A second one works.
+      for (let n = 0; ; n++) {
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
+        if (!(await api('POST', '/api/push', sub.toJSON())).again) break;
+        await sub.unsubscribe(); sub = null;
+        if (n === 2) throw new Error('the alert service refused this device. Try again in a few minutes');
+        await new Promise(r => setTimeout(r, 1500));
+      }
+      text = 'On. A test is on its way, and should show in a few seconds.';
+    } catch (err) { text = 'That did not work: ' + err.message + '.'; }
+    go.disabled = off.disabled = false; show(text);
+  };
+  off.onclick = async () => {
+    go.disabled = off.disabled = true; let text = '';
+    try { await api('DELETE', '/api/push', { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; } catch (err) { text = 'Still on: ' + err.message + '.'; }
+    go.disabled = off.disabled = false; show(text);
+  };
+  said.textContent = 'Checking\u2026';
+  navigator.serviceWorker.ready.then(async r => {
+    reg = r; sub = await r.pushManager.getSubscription(); show();
+    // The computer may have been restored from a backup since: tell it again, quietly.
+    if (sub) api('POST', '/api/push', Object.assign(sub.toJSON(), { quiet: true })).then(async a => {
+      if (a.again) { await sub.unsubscribe(); sub = null; show('Alerts stopped reaching this device. Turn them on again.'); }
+    }).catch(() => {});
+  }).catch(err => { said.textContent = 'Could not check: ' + err.message; });
+  return c;
+}
+
 function alertsCard(a) {
   const c = card('Alerts');
   const fresh = a.alerts.filter(x => !x.seen_at), old = a.alerts.filter(x => x.seen_at);
@@ -67,6 +119,7 @@ function alertsCard(a) {
   }
   which.append(said, el('p', 'note', 'Backups and a failed sync are always reported.'));
   c.appendChild(which);
+  c.appendChild(phoneAlerts());
   const kept = Object.entries(a.backups || {}).filter(x => x[1].at).map(x => x[0] + ' on ' + new Date(x[1].at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
   c.appendChild(el('p', 'note', kept.length ? 'Last backed up to ' + kept.join(', and to ') + '.' : 'Not backed up yet. Make a folder called TrailCam Backup at the top of another drive and the daily sync will use it.'));
   return c;
@@ -190,6 +243,7 @@ export const reportsHtml = () => pageHtml({ title: 'Reports', here: '/reports', 
   .alert.hot a, .alert.hot b { color: var(--warn); }
   .alert a { font-weight: 600; }
   .alert button { flex: none; }
+  .phone [hidden] { display: none; } .phone { margin-top: 12px; }
   .tick { display: flex; align-items: center; gap: 10px; min-height: 40px; } .tick input { width: 20px; height: 20px; margin: 0; flex: none; }
   details { margin-top: 8px; } summary { cursor: pointer; padding: 6px 0; }
   .big { font-size: 21px; font-weight: 650; line-height: 1.25; }

@@ -15,7 +15,9 @@ import { openDb } from './db.mjs';
 import { updateHistory, updateTrust, fact, saveFact } from './history.mjs';
 import { backUp } from './backup.mjs';
 import { refreshGround } from './spots.mjs';
+import { refreshFood } from './food.mjs';
 import { updateAlerts } from './alerts.mjs';
+import { pushAll } from './push.mjs';
 import { rankSits, terrainFor } from './serve.mjs';
 
 const out = process.env.TRAILCAM_OUT || 'spypoint-data';
@@ -33,6 +35,7 @@ try {
       const g = await refreshGround(db, { terrain: a => terrainFor(db, { lat: a.lat, lng: a.lng, radiusM: a.radiusM, spacingM: 10 }) });
       return g && `${g.rings.length} parcel(s)${g.built ? '' : '; buildings and roads not checked'}`;
     });
+    await step('Deer food', () => refreshFood(db));
   }
   // Also after a failed sync: the day's tagging is worth keeping either way.
   await step('Backup', async () => {
@@ -44,6 +47,9 @@ try {
   });
   await step('Alerts', async () => {
     const plan = await fs.readFile(path.join(out, 'plan.json'), 'utf8').then(JSON.parse).catch(() => null);
-    for (const a of updateAlerts(db, { plan, rank: rankSits, syncFailed: failed })) console.log(`ALERT ${a.title} | ${a.body}`);
+    const fresh = updateAlerts(db, { plan, rank: rankSits, syncFailed: failed });
+    for (const a of fresh) console.log(`ALERT ${a.title} | ${a.body}`);
+    const r = await pushAll(db, fresh);
+    return r && `${r.sent} sent to your phone${r.failed.length ? `; ${r.failed.length} not sent: ${r.failed[0]}` : ''}`;
   });
 } finally { db.close(); }

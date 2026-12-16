@@ -250,6 +250,16 @@ Reports has a switch for each kind of alert. **Send this report to someone** mak
 a one-page copy with no locations, photos, notes, sits or weather in it. Camera
 and deer names are left out unless you tick them.
 
+**On your phone:** open TrailCam from its home-screen icon, then Reports, then
+**Turn on alerts on this device**. An iPhone allows this only from the icon, not
+from a Safari tab.
+
+### Deer food
+
+The Deer food page lists the crops and trees on your ground and within half a
+mile, and what is near each stand. **Show on the map** paints it over the photo.
+It is looked up from public maps by the daily sync.
+
 ### Backups
 
 Make a folder called `TrailCam Backup` at the top of another drive. After every

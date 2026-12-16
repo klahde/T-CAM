@@ -46,7 +46,7 @@ export const CACHE_VERSION = 'trailcam-v1';
 export function swSource() {
   return String.raw`
 const VERSION = '${CACHE_VERSION}';
-const SHELL = ['/', '/tonight', '/plan', '/journal', '/review', '/bucks', '/reports', '/spots', '/almanac'];
+const SHELL = ['/', '/tonight', '/plan', '/journal', '/review', '/bucks', '/reports', '/spots', '/almanac', '/food'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -157,6 +157,25 @@ async function terrainFirst(req, url) {
     status: 503, headers: { 'content-type': 'text/plain' },
   });
 }
+
+// An alert from this computer (push.mjs). Something is always shown: a phone
+// that is sent an alert and shows nothing takes the permission away.
+self.addEventListener('push', e => {
+  let a = {};
+  try { a = e.data.json(); } catch (err) { /* said below */ }
+  e.waitUntil(self.registration.showNotification(a.title || 'TrailCam has something new', {
+    body: a.body || '', tag: a.tag || 'trailcam', icon: '/icon-192.png', data: { url: a.url || '/reports' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/reports', self.location.origin).href;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))[0];
+    if (open) { try { await open.focus(); return await open.navigate(url); } catch (err) { /* open a new one */ } }
+    return self.clients.openWindow(url);
+  })());
+});
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
@@ -324,16 +343,21 @@ export function iconPng(size) {
       for (let c = 0; c < 3; c++) raw[y * (size * 3 + 1) + 1 + x * 3 + c] = Math.round(green[c] + (light[c] - green[c]) * on / (N * N));
     }
   }
+  const png = pngFrom(size, size, raw, 2);
+  pngs.set(size, png);
+  return png;
+}
+
+/** A PNG from rows that each start with their filter byte. Kind 2 is RGB, 6 is RGBA. */
+export function pngFrom(width, height, raw, kind) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8);
     out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
     return out;
   };
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head[8] = 8; head[9] = 2;
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-  pngs.set(size, png);
-  return png;
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head[8] = 8; head[9] = kind;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 /**
