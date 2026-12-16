@@ -110,7 +110,7 @@ function answer(data, cached) {
     say('No stand suits this wind', 'A ' + s.windFrom + ' wind puts your scent where the deer are at every one. Another day, or another half of this one, may do better.');
   } else if (d.kind === 'unknown') {
     say('No stand to name yet', 'Wind decides it, and ' + and(d.unjudged) + (d.unjudged.length === 1 ? ' has' : ' have')
-      + ' no shooting lanes drawn. On the map, click a stand, then Edit, and add the lanes you shoot down. What is already known is below.');
+      + ' no shooting lanes drawn. On the map, click a stand, then Edit stand, then Trace a lane for each way you can shoot. What is already known is below.');
   } else say('No stands yet', 'Drop a pin on the map to add one.');
 
   const g = el('div', 'grid');

@@ -247,7 +247,7 @@ function verdictCard(sit) {
     const w = el('div', 'why');
     w.appendChild(el('span', 'pill warn', 'winds not set'));
     w.appendChild(document.createTextNode(
-      ' Open this stand on the map and tick the winds it is huntable on.'));
+      ' On the map, click this stand, then Edit stand, then Trace a lane.'));
     c.appendChild(w);
   }
 
