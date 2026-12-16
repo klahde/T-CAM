@@ -36,8 +36,10 @@ if ($Install) {
         exit 1
     }
     $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $PSScriptRoot `
-        -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    # Through conhost, because Windows 11 hands a plain powershell.exe to Windows Terminal,
+    # which shows a window in spite of -WindowStyle Hidden. Closing it would end the sync.
+    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $PSScriptRoot `
+        -Argument "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     # StartWhenAvailable: a PC asleep at the hour syncs when it wakes instead of
     # losing the day. The battery settings are off by default on a laptop.
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `

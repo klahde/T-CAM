@@ -47,13 +47,19 @@ if ($state.BackendState -ne 'Running') {
 # The server, as a task that starts at sign-in and comes back if it
 # stops (Run-App.ps1 does that part).
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $PSScriptRoot `
-    -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Run-App.ps1')`" -Port $Port"
+# Through conhost, because Windows 11 hands a plain powershell.exe to Windows Terminal,
+# which shows a window in spite of -WindowStyle Hidden. Closing it ended the app.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory $PSScriptRoot `
+    -Argument "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Run-App.ps1')`" -Port $Port"
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1)
+# At sign-in, then looked at every five minutes: IgnoreNew makes that nothing at all
+# while it is running.
+$triggers = @((New-ScheduledTaskTrigger -AtLogOn -User $me),
+    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)))
 Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -Force `
-    -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) `
+    -Trigger $triggers `
     -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited) `
     -Description 'Runs TrailCam so your own phone can reach it through Tailscale.' | Out-Null
 Start-ScheduledTask -TaskName $taskName
