@@ -117,6 +117,7 @@ import {
 import { isOn, setOn, tagVisits, record } from './auto-tag.mjs';
 import { missing } from './get-recognition.mjs';
 import { syncer, runTask } from './sync-now.mjs';
+import * as updates from './update.mjs';
 import { buildStamp, isStale, stampLine } from './build-stamp.mjs';
 
 const argv = process.argv.slice(2);
@@ -778,6 +779,8 @@ function propertyLabel(g, home) {
 
 /** Set when the app itself starts, so a test can never reach the real cameras. */
 let askCameras = null;
+/** Set when something starts the app again after it stops, so an update can end it. */
+let startAgain = null;
 /** Look at and tag new photos in the background. Does nothing until the app itself is running. */
 let sortLater = () => {};
 
@@ -1389,6 +1392,16 @@ export function createServer({ out = OPT.out } = {}) {
       if (url.pathname === '/api/sync') {
         if (req.method === 'POST') return sendJson(res, 200, { ...sync.state(db), started: await sync.start(db) });
         return sendJson(res, 200, sync.state(db));
+      }
+      if (url.pathname === '/api/update') {
+        if (res.visitor) return sendJson(res, 403, { error: VIEW_ONLY });
+        try {
+          if (req.method !== 'POST') return sendJson(res, 200, await updates.check());
+          const r = await updates.update({ data: out });
+          sendJson(res, 200, { ...r, restarts: r.updated && !!startAgain });
+          if (r.updated && startAgain) setTimeout(startAgain, 1500);
+        } catch (err) { return sendJson(res, 502, { error: err.message }); }
+        return;
       }
       if (url.pathname === '/api/auto') {
         if (req.method === 'POST') { const b = await readJson(req); setOn(db, b.on === true); if (b.on === true) { tagVisits(db); sortLater(out); } }
@@ -2463,7 +2476,11 @@ async function main() {
     return;
   }
 
-  if (process.platform === 'win32') askCameras = runTask;
+  // An update tries the new version on a copy first. That one must leave the cameras alone.
+  const trial = !!process.env.TRAILCAM_TRIAL;
+  if (process.platform === 'win32' && !trial) askCameras = runTask;
+  // Run-App.ps1 starts it without --open and keeps it going. Started by hand, it stays up.
+  if (!OPT.open) startAgain = () => process.exit(0);
   const server = createServer();
   const up = await new Promise((yes, no) => {
     server.once('error', err => (err.code === 'EADDRINUSE' ? yes(false) : no(err)));
@@ -2492,7 +2509,7 @@ async function main() {
       { env: { ...process.env, TRAILCAM_OUT: path.resolve(dir) }, stdio: 'ignore', windowsHide: true });
     child.once('error', () => { sorting = false; }); child.once('exit', () => { sorting = false; });
   };
-  sortLater(OPT.out);
+  if (!trial) sortLater(OPT.out);
 
   console.log(`\n  TrailCam is running — ${stampLine(BUILD)}.\n`);
   console.log(`    On this computer:  http://127.0.0.1:${OPT.port}`);

@@ -120,7 +120,9 @@ export function newestSource(repoDir, now = Date.now()) {
  * moment and every later comparison is against it.
  */
 export function buildStamp(repoDir, now = Date.now()) {
-  const head = headCommit(repoDir);
+  let head = headCommit(repoDir);
+  // update.mjs replaces the files without git, and leaves a note of what it put there.
+  try { const n = JSON.parse(fs.readFileSync(path.join(repoDir, 'updated-to.json'), 'utf8')); if (n.git === (head?.sha ?? null)) head = { sha: n.sha, branch: head?.branch ?? null }; } catch { /* never updated that way */ }
   const newest = newestSource(repoDir, now);
   return {
     startedAt: now,

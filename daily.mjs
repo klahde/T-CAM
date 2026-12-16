@@ -52,6 +52,8 @@ try {
     const r = await backUp({ out }), places = fact(db, 'backups') ?? {};
     for (const d of r.done) places[d.place] = { at: new Date().toISOString(), photos: d.counts.photos, error: null };
     for (const f of r.failed) places[f.place] = { ...places[f.place], error: f.error };
+    // A drive not seen for a month is no longer where the backups go.
+    for (const [k, v] of Object.entries(places)) if (r.done.length && !(Date.now() - Date.parse(v.at) < 30 * 86400000)) delete places[k];
     if (Object.keys(places).length) saveFact(db, 'backups', places);
     return [...r.done.map(d => `${d.place} (${d.photos.added} new photo file(s))`), ...r.failed.map(f => `FAILED ${f.place}: ${f.error}`)].join('; ') || 'no backup folder on any drive';
   });

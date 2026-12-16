@@ -7,7 +7,9 @@
  *
  * WHERE: every drive with a folder called "TrailCam Backup" at its top. There
  * is no setting. Make that folder on a USB drive and it is used whenever it is
- * plugged in; unplug it and the others carry on.
+ * plugged in; unplug it and the others carry on. With no such drive, the folder is
+ * made in your user folder on this computer. That saves you from a mistake or a
+ * damaged database, but not from a dead or stolen computer.
  *
  * WHAT: the database, whole, one file a day for the last 14 days it ran, and
  * every photo, once. Photos are only ever added there, never removed, so one
@@ -20,6 +22,7 @@
  */
 
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -33,17 +36,26 @@ const there = p => fs.access(p).then(() => true, () => false);
 const localDay = now => { const d = new Date(now); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 
 /** Every "TrailCam Backup" folder on a drive that is here now. */
-export async function findPlaces({ platform = process.platform, access = fs.access } = {}) {
+export async function findPlaces({ platform = process.platform, access = fs.access, home = os.homedir() } = {}) {
   const roots = platform === 'win32'
     ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => l + ':\\')
     : (await Promise.all(['/Volumes', '/media', '/run/media'].map(async d =>
       (await fs.readdir(d).catch(() => [])).map(n => path.join(d, n))))).flat();
-  const all = roots.map(r => path.join(r, FOLDER));
+  const all = [...roots, home].map(r => path.join(r, FOLDER));
   const has = await Promise.all(all.map(p => Promise.race([
     access(p).then(() => true, () => false),
     new Promise(done => setTimeout(done, 1500, false).unref()),    // a dead network drive
   ])));
   return all.filter((_, i) => has[i]);
+}
+
+/** Where to back up to, making a folder on this computer when there is nowhere else. */
+export async function placesOrOwn(options = {}) {
+  const found = await findPlaces(options);
+  if (found.length) return found;
+  const own = path.join(options.home ?? os.homedir(), FOLDER);
+  await fs.mkdir(own, { recursive: true });
+  return [own];
 }
 
 /** Open a copy, and say what is in it. Throws when it is not a sound database. */
@@ -103,7 +115,7 @@ export async function backUpTo(place, { out, now = Date.now() }) {
 /** Every place there is. One failing does not stop the others. */
 export async function backUp({ out, now = Date.now(), places = null } = {}) {
   const done = [], failed = [];
-  for (const place of places ?? await findPlaces()) {
+  for (const place of places ?? await placesOrOwn()) {
     try { done.push(await backUpTo(place, { out, now })); }
     catch (err) { failed.push({ place, error: err.code === 'ENOSPC' ? 'the drive is full' : err.message }); }
   }
@@ -168,7 +180,6 @@ async function main() {
   const r = await backUp({ out });
   for (const d of r.done) console.log(`${d.file}   ${said(d.counts)}; ${d.photos.added} new photo file(s)`);
   for (const f of r.failed) console.log(`FAILED ${f.place}: ${f.error}`);
-  if (!r.done.length && !r.failed.length) console.log(`No drive has a folder called "${FOLDER}" at its top. Make one, and it will be used.`);
   if (!r.done.length) process.exitCode = 1;
 }
 

@@ -121,8 +121,41 @@ function alertsCard(a) {
   c.appendChild(which);
   c.appendChild(phoneAlerts());
   const kept = Object.entries(a.backups || {}).filter(x => x[1].at).map(x => x[0] + ' on ' + new Date(x[1].at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
-  c.appendChild(el('p', 'note', kept.length ? 'Last backed up to ' + kept.join(', and to ') + '.' : 'Not backed up yet. Make a folder called TrailCam Backup at the top of another drive and the daily sync will use it.'));
+  c.appendChild(el('p', 'note', kept.length ? 'Last backed up to ' + kept.join(', and to ') + '.' : 'Not backed up yet. The next sync does it, into a folder called TrailCam Backup in your user folder.'));
   return c;
+}
+
+let updates = null;
+/** The newest version, when the owner asks for it. Nothing is drawn on a copy that cannot update itself. */
+function updateCard() {
+  const c = card('App updates'), said = el('p', 'note', 'Checking\u2026'), go = el('button', 'primary', 'Update now');
+  c.classList.add('editor'); c.hidden = true; go.type = 'button'; go.hidden = true; said.setAttribute('role', 'status'); c.append(said, go);
+  let was = null;
+  const look = async () => {
+    try {
+      const u = await api('GET', '/api/update'); if (!u.can) return;
+      c.hidden = false; was = u.now; go.hidden = !u.ready; go.textContent = 'Update now';
+      said.textContent = u.ready ? 'A new version is ready: ' + u.what + '.' : 'You have the newest version.';
+    } catch (err) { c.hidden = false; go.hidden = false; go.textContent = 'Check again'; said.textContent = 'Could not check for a new version: ' + err.message + '.'; }
+  };
+  go.onclick = async () => {
+    if (go.textContent === 'Check again') { look(); return; }
+    go.disabled = true; said.textContent = 'Updating. This takes about a minute. Your photos and tags are not touched.';
+    try {
+      const r = await api('POST', '/api/update');
+      if (!r.updated) { go.disabled = false; look(); return; }
+      go.hidden = true;
+      if (!r.restarts) { said.textContent = 'Updated. Close TrailCam on the computer and start it again.'; return; }
+      said.textContent = 'Updated. TrailCam is starting again\u2026';
+      for (let i = 0; i < 40; i++) {
+        await new Promise(ok => setTimeout(ok, 3000));
+        const h = await fetch('/api/health', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
+        if (h && h.build && r.sha.startsWith(h.build.commit)) { location.reload(); return; }
+      }
+      said.textContent = 'It is taking longer than usual to start. Open TrailCam again in a few minutes.';
+    } catch (err) { go.disabled = false; said.textContent = 'Not updated: ' + err.message + '.'; }
+  };
+  look(); return c;
 }
 
 function pickCard(p) {
@@ -230,6 +263,7 @@ function draw(r, a, p) {
   }
   if (r.sits.n) { const s = card('Your sits'); s.appendChild(el('p', null, plural(r.sits.n, 'sit') + ' logged, ' + (r.sits.deer === null ? 'deer not recorded.' : plural(r.sits.deer, 'deer').replace('deers', 'deer') + ' seen.'))); parts.push(s); }
   if (r.watched || r.deer) parts.push(shareCard(r));
+  parts.push(updates = updates || updateCard());
   main.replaceChildren.apply(main, parts);
 }
 window.addEventListener('hashchange', route);

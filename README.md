@@ -311,8 +311,10 @@ It is looked up from public maps by the daily sync.
 
 ### Backups
 
-Make a folder called `TrailCam Backup` at the top of another drive. After every
-sync, each drive that has one gets a checked copy of the database (the last 14
+Every five hours or so a sync also makes a backup, in a folder called
+`TrailCam Backup` in your user folder. That saves you from a mistake, not from a
+computer that dies or is stolen. For that, make a folder of the same name at the
+top of another drive, and it is used instead. Each drive that has one gets a checked copy of the database (the last 14
 days are kept) and any new photos. Photos are only added there, never removed. A
 USB drive is used whenever it is plugged in. Reports says when the last one was,
 and an alert says so if three days pass without one.
@@ -324,6 +326,14 @@ node backup.mjs --restore "D:\TrailCam Backup\trailcam-2026-12-15.db"
 ```
 
 Stop TrailCam before restoring. What was in use is set aside, not deleted.
+
+### Updating
+
+On a copy made by `pack-home.mjs`, Reports has **App updates** at the bottom. **Update
+now** fetches the newest version from GitHub, starts it on a copy of your data to see
+that it works, then swaps it in and restarts. If the check fails, nothing changes.
+`node update.mjs` does the same from the computer. The old app is kept in
+`spypoint-data/previous-app`, and the database as it was in `spypoint-data/backups`.
 
 ### Moving to another computer
 

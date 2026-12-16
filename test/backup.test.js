@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb, upsertCamera, upsertPhoto, addDetection, createStand, allStands } from '../db.mjs';
-import { backUp, backUpTo, findPlaces, inspect, listBackups, restore, FOLDER, KEEP } from '../backup.mjs';
+import { backUp, backUpTo, findPlaces, placesOrOwn, inspect, listBackups, restore, FOLDER, KEEP } from '../backup.mjs';
 import { pack, NAME } from '../pack-home.mjs';
 import { updateAlerts, wanted } from '../alerts.mjs';
 import { saveFact } from '../history.mjs';
@@ -85,6 +85,9 @@ test('a place is a folder of that name at the top of a drive', async () => {
   const found = await findPlaces({ platform: 'win32', access: async p => { if (!p.startsWith('E:')) throw new Error('no'); } });
   assert.equal(found.length, 1);
   assert.ok(found[0].startsWith('E:') && found[0].endsWith(FOLDER));
+  // With no such drive, one is made in your own folder, and found the next time.
+  const home = tmp('home'), none = { platform: 'win32', home, access: async p => { if (!p.startsWith(home)) throw new Error('no'); await fs.promises.access(p); } };
+  assert.deepEqual(await findPlaces(none), []); assert.deepEqual(await placesOrOwn(none), [path.join(home, FOLDER)]); assert.deepEqual(await findPlaces(none), [path.join(home, FOLDER)]);
 });
 
 test('silence about backups is an alert once there has been one, and never before', () => {

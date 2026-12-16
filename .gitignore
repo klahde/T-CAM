@@ -52,6 +52,10 @@ Thumbs.db
 collar-data/*
 !collar-data/README.md
 
+# Which computer was packed, and what update.mjs last put there.
+packed-for-home.txt
+updated-to.json
+
 # Recognition models, fetched by get-recognition.mjs. Large, and not ours to republish.
 recognition/
 
