@@ -81,6 +81,14 @@ export function resolveSit(sit, { rules, now = Date.now() } = {}) {
   }
   if (!hours) return null;
 
+  // Legal light covers the whole day; a sit is half of it. Without this the
+  // morning and the evening of one day began and ended together, so at three in
+  // the afternoon the next sit could be that morning's. Same offsets as the
+  // planner's WINDOWS.
+  const H = 3600000;
+  const morningOver = sit.window === 'AM' && Number.isFinite(hours.sunrise) ? hours.sunrise + 3.5 * H : Infinity;
+  const eveningOn = sit.window === 'PM' && Number.isFinite(hours.sunset) ? hours.sunset - 3.5 * H : -Infinity;
+
   return {
     ...sit,
     hours,
@@ -89,8 +97,8 @@ export function resolveSit(sit, { rules, now = Date.now() } = {}) {
     // A half-known day falls back to the scoring window for ORDERING only —
     // that is a sequencing question, not a legal one, and getting it slightly
     // wrong picks a neighbouring sit rather than misstating shooting hours.
-    endsAt: Number.isFinite(hours.close) ? hours.close : Date.parse(sit.end ?? ''),
-    startsAt: Number.isFinite(hours.open) ? hours.open : Date.parse(sit.start ?? ''),
+    endsAt: Math.min(morningOver, Number.isFinite(hours.close) ? hours.close : Date.parse(sit.end ?? '')),
+    startsAt: Math.max(eveningOn, Number.isFinite(hours.open) ? hours.open : Date.parse(sit.start ?? '')),
   };
 }
 
@@ -132,7 +140,7 @@ export function nextSits(sits = [], { now = Date.now(), rules, count = 2 } = {})
 export function whenLabel(sit, now = Date.now()) {
   if (!sit) return null;
   const noun = sit.window === 'AM' ? 'morning' : 'evening';
-  if (sit.light?.legal) return `this ${noun} — on now`;
+  if (sit.light?.legal && !(now < sit.startsAt)) return `this ${noun} — on now`;
 
   const days = dayGap(localDate(now, sit.utcOffsetSeconds), sit.date);
   if (days === null) return `${noun} of ${sit.date}`;

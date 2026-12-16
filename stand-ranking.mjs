@@ -27,6 +27,7 @@
 import { COMPASS, distanceM } from './db.mjs';
 import { windsForStand } from './coverage.mjs';
 import { pressureAt, foodAt } from './stand-context.mjs';
+import { scentReaches } from './routes.mjs';
 
 /**
  * Thermal strength by slope. The bands are coarse deliberately — the honest
@@ -79,6 +80,41 @@ export function thermalAt({ slopeDeg, aspectDeg }, window) {
 const compassOf = deg =>
   Number.isFinite(deg) ? COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16] : null;
 
+const hourWord = naive => {
+  const h = Number(String(naive).slice(11, 13));
+  return (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
+};
+
+/** [5, 6, 7, 10] style hours → "from 5 AM to 7 AM (SW), at 10 AM (S)". */
+function spans(hours) {
+  const out = [];
+  for (const h of hours) {
+    const last = out.at(-1);
+    if (last && h.i === last.b.i + 1 && h.from === last.a.from) last.b = h;
+    else out.push({ a: h, b: h });
+  }
+  return out.map(({ a, b }) => (a === b ? 'at ' + hourWord(a.time) : 'from ' + hourWord(a.time) + ' to ' + hourWord(b.time))
+    + ' (' + a.from + ')').join(', ');
+}
+
+/**
+ * Deer ground this stand's scent would drift over on one wind: fields you drew
+ * and cameras that have photographed deer lately. What is mapped is all it knows,
+ * so finding nothing is not a clean wind.
+ */
+function scentOver(stand, windDir, fields, cams) {
+  if (!Number.isFinite(windDir)) return [];
+  const here = [[stand.lng, stand.lat]];
+  const hit = (lat, lng) => Number.isFinite(lat) && scentReaches(here, { lat, lng }, windDir) !== null;
+  return [
+    ...fields.filter(f => hit(f.centre.lat, f.centre.lng)
+      || (f.points ?? []).some(p => Array.isArray(p) && hit(p[1], p[0])))
+      .map(f => f.name || 'the ' + f.crop + ' field'),
+    ...cams.filter(c => c.recentDetections > 0 && c.metres >= 20 && hit(c.lat, c.lng))
+      .map(c => c.name + ' (deer photographed there this month)'),
+  ];
+}
+
 /**
  * Rank stands for one sit.
  *
@@ -88,7 +124,9 @@ const compassOf = deg =>
  * zero and a note asking for them, never the benefit of the doubt.
  */
 export function rankStands({ stands = [], sit, terrainAt = () => null,
-  evidence = null, sits = [], fields = [], now = Date.now() } = {}) {
+  evidence = null, sits = [], fields = [], walkFor = null, now = Date.now() } = {}) {
+  const hourly = (sit?.hourly ?? []).filter(h => Number.isFinite(h.windDir))
+    .map((h, i) => ({ i, time: h.time, mph: h.wind ?? null, from: compassOf(h.windDir) }));
   const windDir = Number.isFinite(sit?.windDir) ? sit.windDir : null;
   const windFrom = compassOf(windDir);
 
@@ -128,6 +166,22 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
         cover.source === 'lanes' ? 'Y' : 'C');
     }
 
+    // A sit lasts five hours and the forecast wind above is one of them.
+    const windHours = hourly.map(h => ({ ...h,
+      ok: cover.source === 'none' ? null : cover.winds.includes(h.from) }));
+    const bad = windHours.filter(h => h.ok === false), fine = windHours.filter(h => h.ok);
+    if (huntable && bad.length) {
+      add(-Math.round(30 * bad.length / windHours.length),
+        `the wind is wrong for this stand ${spans(bad)}`, cover.source === 'lanes' ? 'Y' : 'C');
+    } else if (huntable === false && fine.length) {
+      parts.push({ points: 0, why: `it only suits this stand ${spans(fine)}` });
+    }
+    const food = foodAt(stand, fields, { date: sitDate(sit, now) });
+    if (huntable === null && windDir !== null) {
+      const over = scentOver(stand, windDir, food.fields, stand.nearbyCameras ?? []);
+      if (over.length) add(-15, `a ${windFrom} wind carries your scent toward ${over.join(' and ')}`, 'Y');
+    }
+
     // 2. Thermal, where the ground has enough slope to make one.
     const ground = terrainAt(stand);
     let thermal = null;
@@ -152,6 +206,7 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       }
     }
 
+    const ownFrom = parts.length;
     // 3. What the cameras covering this stand have actually seen, under
     //    conditions like tonight's.
     //
@@ -185,9 +240,10 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       // can outweigh a thermal but never a wrong wind.
       const top = rows.filter(r => r.enough && r.per100 !== null)
         .reduce((a, b) => (b.per100 > a.per100 ? b : a), { per100: 0 });
-      const share = top.per100 > 0 ? best.per100 / top.per100 : 0;
-      const pts = Math.round(18 * (share - 0.5) * 2) / 1;
-      add(Math.max(-8, Math.min(18, pts)),
+      // Nothing seen anywhere separates nothing: it is no mark against a stand
+      // that happens to have a camera beside it.
+      const pts = top.per100 > 0 ? Math.round(18 * (best.per100 / top.per100 - 0.5) * 2) : 0;
+      add(pts === 0 ? 0 : Math.max(-8, Math.min(18, pts)),
         `${best.name}: ${best.detections} deer in ${best.hours} camera-hours `
         + `(${best.per100.toFixed(1)} per 100) on "${evidence.condition}"`
         + (best.nocturnalShare !== null && best.nocturnalShare >= 80
@@ -214,10 +270,22 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
     if (press.points) add(press.points, press.why, press.known ? 'B' : 'C');
     else parts.push({ points: 0, why: press.why });
 
+    const ownTo = parts.length;
+
     // 5. What the food within reach is doing today.
-    const food = foodAt(stand, fields, { date: sitDate(sit, now) });
     if (food.points) add(food.points, food.why, 'C');
     else parts.push({ points: 0, why: food.why });
+
+    // 6. Getting there. A clean walk is expected rather than rewarded; having
+    //    only walks that blow over the stand costs it.
+    const way = walkFor ? walkFor(stand, hourly.length ? sit.hourly.find(h => Number.isFinite(h.windDir)).windDir : windDir) : undefined;
+    if (way?.walk?.ok === false) add(-12, way.walk.why, 'C');
+    else if (way?.walk) parts.push({ points: 0, why: way.walk.why });
+    else if (walkFor) parts.push({ points: 0, why: 'no walk-in drawn — draw one on the map and it is checked against the wind' });
+
+    // Two kinds of claim, kept apart: what is forecast or mapped, and what your
+    // own cameras and sits have recorded.
+    parts.forEach((p, i) => { p.from = i >= ownFrom && i < ownTo ? 'yours' : 'forecast'; });
 
     return {
       id: stand.id,
@@ -232,6 +300,9 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       pressure: press,
       food,
       cameras: mine,
+      windHours,
+      windShare: windHours.length && cover.source !== 'none' ? fine.length / windHours.length : null,
+      ...(way ?? {}),
       windSource: cover.source,
       slopeDeg: ground ? Math.round(ground.slopeDeg * 10) / 10 : null,
       reasons: parts,
@@ -241,6 +312,26 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
   ranked.sort((a, b) => b.total - a.total);
   for (const r of ranked) r.confidence = standConfidence(r, ranked, evidence);
   return ranked;
+}
+
+/** Closer than this and the order of two stands means nothing. */
+export const LEVEL_POINTS = 3;
+
+/**
+ * Whether there is a stand to name at all. A list always has a top; that does
+ * not make it a recommendation, so a stand is named only when its wind is KNOWN
+ * to suit it for most of the sit.
+ */
+export function choose(ranked = []) {
+  if (!ranked.length) return { kind: 'no-stands' };
+  const ok = ranked.filter(r => r.huntable === true && (r.windShare === null || r.windShare >= 0.5));
+  if (ok.length) {
+    return { kind: 'pick', id: ok[0].id, name: ok[0].name,
+      levelWith: ok.slice(1).filter(r => ok[0].total - r.total <= LEVEL_POINTS).map(r => r.name),
+      unjudged: ranked.filter(r => r.huntable === null).map(r => r.name) };
+  }
+  const unjudged = ranked.filter(r => r.huntable === null).map(r => r.name);
+  return unjudged.length ? { kind: 'unknown', unjudged } : { kind: 'none-suit' };
 }
 
 /** The sit's own day, so food ages against the right date rather than today. */

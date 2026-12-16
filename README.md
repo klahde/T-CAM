@@ -868,6 +868,24 @@ the camera's command set is take a photo, take a video, format the card,
 update firmware, refresh GPS or status, factory reset. The count is the only
 thing that says whether the walk is worth it.
 
+## Planning a day
+
+**Plan a day** ranks your stands for any morning or evening in the forecast,
+about two weeks out. Where Tonight answers for the next sit, this answers for the
+one you pick, and shows every stand with what is for it and against it:
+
+- **Wind, hour by hour.** A stand whose wind goes wrong at 4 PM says so.
+- **The walk in**, judged on the wind as you walk. Only dirty walks costs points.
+- **Crops** you have mapped, and thermals once Terrain has been loaded.
+- **Your own record**, kept apart from the forecast: deer per hour watched at the
+  nearest camera in matching conditions, how lately you hunted it, and named bucks
+  seen nearby in the last 30 days (shown, not scored).
+
+It names a stand only when the wind is known to suit it for most of the sit. That
+comes from the **shooting lanes** you draw on the stand. Without lanes it says so,
+and can only warn when your scent would drift over a mapped field or a camera that
+has photographed deer. Stands within 3 points are called level.
+
 ## Loading an SD card
 
 Open the camp report and click **load an SD card** beside *Cameras*, with the

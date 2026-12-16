@@ -44,7 +44,7 @@ export const CACHE_VERSION = 'trailcam-v1';
 export function swSource() {
   return String.raw`
 const VERSION = '${CACHE_VERSION}';
-const SHELL = ['/', '/tonight', '/journal', '/review', '/bucks'];
+const SHELL = ['/', '/tonight', '/plan', '/journal', '/review', '/bucks'];
 
 self.addEventListener('install', e => {
   e.waitUntil(

@@ -1760,7 +1760,9 @@ export function standFromRow(row) {
 }
 
 export function allStands(db, { nearMetres = 400 } = {}) {
-  const cams = db.prepare('SELECT id, name, lat, lng FROM cameras WHERE lat IS NOT NULL').all();
+  // Where a camera IS: the pin placed by hand, before whatever its GPS says.
+  const cams = db.prepare(`SELECT id, name, COALESCE(placed_lat, lat) AS lat, COALESCE(placed_lng, lng) AS lng
+    FROM cameras WHERE COALESCE(placed_lat, lat) IS NOT NULL`).all();
   return db.prepare(`
     SELECT s.*, p.name AS property_name
     FROM stands s LEFT JOIN properties p ON p.id = s.property_id

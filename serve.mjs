@@ -59,27 +59,28 @@ import { dashboardHtml } from './dashboard-page.mjs';
 import { readPlan } from './spypoint-sync.mjs';
 import { parcelAt, parcelsByOwner, ownerTerm, OWNER_SEARCH_MIN_CHARS, OWNER_SEARCH_MAX } from './parcels.mjs';
 import { terrainFeatures } from './terrain-features.mjs';
-import { rankStands, summarise, verdict as standVerdict } from './stand-ranking.mjs';
+import { rankStands, summarise, choose, verdict as standVerdict } from './stand-ranking.mjs';
 import { evidenceFor } from './evidence.mjs';
-import { patterns } from './patterns.mjs';
+import { patterns, camerasFor, sightings } from './patterns.mjs';
 import { individualsFor } from './individuals.mjs';
 import { groundsFrom, describeGround, resolveHomeGround } from './grounds.mjs';
 import { windsForStand } from './coverage.mjs';
 import { calibration, windAccuracy, standPerformance, summary as sitSummary } from './sit-journal.mjs';
 import { buildTrack, compareToRoute } from './track.mjs';
-import { nextSits, resolveSit, whenLabel, departure } from './tonight.mjs';
+import { nextSits, resolveSit, whenLabel, departure, dayGap, localDate } from './tonight.mjs';
 import { WISCONSIN_DEER } from './legal-light.mjs';
 import { isHash, windMatch } from './phash.mjs';
 import { sourceDescriptors } from './tile-sources.mjs';
 import { parseView, cameraView, facingLine, CAMERA_SPREAD_DEG } from './camera-view.mjs';
 import { updateVisitHeadings } from './travel.mjs';
-import { estimate, estimateLine, BANDS } from './estimate.mjs';
+import { estimate, estimateLine, BANDS, bandFor } from './estimate.mjs';
 import { dayOf } from './camera-days.mjs';
 import { reviewHtml } from './review-page.mjs';
 import { tonightHtml } from './tonight-page.mjs';
 import { journalHtml } from './journal-page.mjs';
 import { bucksHtml } from './bucks-page.mjs';
 import { importHtml } from './import-page.mjs';
+import { planHtml } from './plan-page.mjs';
 import { findCards, scanCard, whoseCard, planImport, runImport } from './card-import.mjs';
 import { buckList, buckProfile, updateBuck } from './bucks.mjs';
 import { swSource, manifest, iconSvg } from './offline.mjs';
@@ -620,24 +621,24 @@ function rankSits(db, sits, { now = Date.now() } = {}) {
     // The conditional evidence is per SIT, because the condition it matches on
     // is this sit's own wind and window. That is the entire point of it.
     const evidence = evidenceFor(db, sit);
-    const withWalk = rankStands({ stands, sit, terrainAt, evidence,
-      sits: loggedSits, fields, now }).map(r => {
-      const routes = routesForStand(db, r.id);
-      if (!routes.length) return r;
-      const stand = stands.find(s => s.id === r.id);
+    const walkFor = (stand, windFromDeg) => {
+      const routes = routesForStand(db, stand.id);
+      if (!routes.length) return null;
       // The best of the available walks: having one clean route is what
       // matters, not whether every route is clean.
       const verdicts = routes.map(rt => ({
         id: rt.id, name: rt.name,
         ...assessRoute(rt, {
           stand,
-          others: stands.filter(s => s.id !== r.id),
-          windFromDeg: sit.windDir,
+          others: stands.filter(s => s.id !== stand.id),
+          windFromDeg,            // as you walk, not halfway through the sit
         }),
       }));
       const best = verdicts.find(v => v.ok === true) ?? verdicts[0];
-      return { ...r, routes: verdicts, walk: best };
-    });
+      return { routes: verdicts, walk: best };
+    };
+    const withWalk = rankStands({ stands, sit, terrainAt, evidence,
+      sits: loggedSits, fields, walkFor, now });
     return {
       sit,
       stands: withWalk,
@@ -649,6 +650,36 @@ function rankSits(db, sits, { now = Date.now() } = {}) {
   return { ranked, stands, hasTerrain };
 }
 
+
+/**
+ * Named bucks photographed near each stand in the last month, and how many of
+ * those visits were in this sit's light. Shown, never scored: the same photos
+ * are already in the camera evidence.
+ */
+function bucksNearStands(db, stands, window, now) {
+  const cams = new Map(camerasFor(db).map(c => [c.id, c]));
+  const band = window === 'AM' ? 'dawn' : 'dusk';
+  const since = now - 30 * 86400000;
+  const out = new Map(stands.map(s => [s.id, []]));
+  for (const b of allBucks(db)) {
+    const seen = sightings(db, { source: 'yours', species: null, buckId: b.id })
+      .filter(s => s.ms >= since && s.ms <= now && cams.has(s.cameraId));
+    for (const stand of stands) {
+      const near = new Set((stand.nearbyCameras ?? []).map(c => c.id));
+      const here = seen.filter(s => near.has(s.cameraId));
+      if (!here.length) continue;
+      const last = here.reduce((a, s) => (s.ms > a.ms ? s : a));
+      const inLight = here.filter(s => {
+        const c = cams.get(s.cameraId);
+        return bandFor(s.ms, c.lat, c.lng) === band;
+      }).length;
+      out.get(stand.id).push({ id: b.id, name: b.name, visits: here.length, inLight,
+        last: new Date(last.ms).toISOString(), camera: cams.get(last.cameraId).name });
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => b.inLight - a.inLight || b.visits - a.visits);
+  return out;
+}
 
 // In-flight climatology fetches, shared the same way terrain's are: seven years
 // of hourly archive is a slow pull and two tabs must not both make it.
@@ -776,6 +807,9 @@ export function createServer({ out = OPT.out } = {}) {
       // The season, and what it is entitled to claim from it.
       if (req.method === 'GET' && (url.pathname === '/bucks' || url.pathname === '/bucks/')) {
         return send(res, 200, 'text/html; charset=utf-8', bucksHtml());
+      }
+      if (req.method === 'GET' && url.pathname === '/plan') {
+        return send(res, 200, 'text/html; charset=utf-8', planHtml());
       }
       if (req.method === 'GET' && url.pathname === '/import') {
         return send(res, 200, 'text/html; charset=utf-8', importHtml());
@@ -1687,6 +1721,34 @@ export function createServer({ out = OPT.out } = {}) {
             : !plan ? 'No plan yet — run the sync to fetch a forecast.'
             : hasTerrain ? null
             : 'Thermals are not included: press Terrain on the map to load elevation first.',
+        });
+      }
+
+      // Any sit still ahead, chosen by you rather than by the clock.
+      if (req.method === 'GET' && url.pathname === '/api/plan') {
+        const plan = await readPlan(out);
+        const now = Number(url.searchParams.get('now')) || Date.now();
+        const { sits: ahead, stale } = nextSits(plan?.sits ?? [], { now, count: 64 });
+        const days = ahead.map(s => ({ date: s.date, window: s.window, rating: s.rating, windFrom: s.windFrom }));
+        const date = url.searchParams.get('date'), window = url.searchParams.get('window');
+        const sit = date || window ? ahead.find(s => s.date === date && s.window === window) : ahead[0];
+        const base = { now, days, generatedAt: plan?.generatedAt ?? null };
+        if (!sit) {
+          if (date || window) return sendJson(res, 404, { ...base, error: 'there is no forecast for that day' });
+          return sendJson(res, 200, { ...base, sit: null, note: !plan ? 'No forecast yet. The next sync fetches one.'
+            : stale ? 'Every day in the forecast has passed. The next sync fetches a new one.' : 'No forecast yet.' });
+        }
+        const { ranked: [{ stands: rows, evidence }], stands, hasTerrain } = rankSits(db, [sit], { now });
+        const bucks = bucksNearStands(db, stands, sit.window, now);
+        return sendJson(res, 200, { ...base, hasTerrain,
+          daysOut: dayGap(localDate(now, sit.utcOffsetSeconds), sit.date),
+          sit: { date: sit.date, window: sit.window, rating: sit.rating, windFrom: sit.windFrom,
+            windSpeed: sit.wind, temp: sit.temp, rain: sit.rain, rut: sit.rut, hours: sit.hours,
+            timezone: sit.timezone ?? null, reasons: sit.parts ?? [], hourly: sit.hourly ?? [] },
+          decision: choose(rows),
+          evidence: { condition: evidence.condition, note: evidence.note, minHours: evidence.minHours },
+          shootingHours: WISCONSIN_DEER,
+          stands: rows.map(r => ({ ...r, bucks: bucks.get(r.id) ?? [], depart: departure(sit, r.walk ?? null) })),
         });
       }
 

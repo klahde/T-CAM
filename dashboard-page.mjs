@@ -403,7 +403,7 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
               background: var(--glass); border-bottom: 1px solid var(--line);
               backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
   /* No room for it on a phone; the Camp report links there too. */
-  @media (max-width: 520px) { #bucksLink { display: none; } }
+  @media (max-width: 520px) { #bucksLink, #planLink { display: none; } }
   .drawhead h2 { margin: 0; font-size: 15px; }
   .drawhead button { border: none; background: none; color: var(--muted);
                      font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; }
@@ -425,6 +425,7 @@ ${mapMarkup}
   <div class="tb-links">
     <select id="groundSel" hidden title="Which ground to look at"></select>
     <a class="tonight first" id="tonightLink" href="/tonight" hidden>Tonight &rarr;</a>
+    <a class="tonight" id="planLink" href="/plan" hidden>Plan a day</a>
     <a class="tonight" id="journalLink" href="/journal" hidden>Journal</a>
     <a class="tonight" id="bucksLink" href="/bucks" hidden>Bucks</a>
     <button id="drawerBtn" type="button">Camp report</button>
@@ -714,6 +715,8 @@ loadReviewCount();
 // is the question you act on while putting your boots by the door.
 const tonightLink = document.getElementById('tonightLink');
 if (D.live && tonightLink) tonightLink.hidden = false;
+const planLink = document.getElementById('planLink');
+if (D.live && planLink) planLink.hidden = false;
 const journalLink = document.getElementById('journalLink');
 if (D.live && journalLink) journalLink.hidden = false;
 const bucksLink = document.getElementById('bucksLink');

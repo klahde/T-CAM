@@ -30,6 +30,8 @@
  * the control group.
  */
 
+import { dayOf } from './camera-days.mjs';
+
 /**
  * Below this many matched camera-hours a camera is not ranked on that
  * condition. Settled in design.md section 9 ("start at 10"), kept.
@@ -366,19 +368,29 @@ export function evidenceFor(db, sit, { species = 'deer', bucksOnly = false,
     return hoursByLoc.get(loc);
   };
 
-  const cameras = cams.map(c => ({
-    id: c.id, name: c.name, lat: c.lat, lng: c.lng,
-    hours: c.loc === null ? [] : tagHours(readHours(c.loc), { lat: c.lat, lng: c.lng }),
-  }));
+  // Only hours the camera is known to have been WATCHING. Until 2026-12-15 this
+  // was every hour with weather on file, so a camera that sat dead for a month
+  // had a month of deerless hours counted against the stand beside it.
+  const liveDays = db.prepare("SELECT day FROM camera_days WHERE camera_id = ? AND state = 'live'");
+  const cameras = cams.map(c => {
+    const live = new Set(liveDays.all(c.id).map(r => r.day));
+    return {
+      id: c.id, name: c.name, lat: c.lat, lng: c.lng,
+      hours: c.loc === null || !live.size ? []
+        : tagHours(readHours(c.loc).filter(h => live.has(dayOf(new Date(Date.parse(h.hour_utc)).toISOString(), c.lng))),
+          { lat: c.lat, lng: c.lng }),
+    };
+  });
 
   const sightings = db.prepare(`
-    SELECT ph.camera_id AS cameraId, ph.taken_at AS takenAt
+    SELECT ph.camera_id AS cameraId, MIN(ph.taken_at) AS takenAt  -- one per visit, not per frame
     FROM detections d
     JOIN photos ph ON ph.id = d.photo_id
     WHERE d.confirmed = 1
       AND (? IS NULL OR d.species = ?)
       ${bucksOnly ? 'AND d.buck_id IS NOT NULL' : ''}
       AND ph.taken_at IS NOT NULL
+    GROUP BY ph.camera_id, COALESCE('visit:' || ph.visit_id, ph.id)
   `).all(species, species)
     .map(r => ({ cameraId: r.cameraId, ms: Date.parse(r.takenAt) }))
     .filter(r => Number.isFinite(r.ms));

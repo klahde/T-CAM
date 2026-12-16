@@ -189,3 +189,15 @@ test('with no usable bound there is no departure time, rather than a made-up one
     { now: AT('2026-11-07T10:00:00Z') });
   assert.equal(broken, null, 'and an unreadable one resolves to nothing at all');
 });
+
+test('the morning ends when the morning does, so the afternoon is offered the evening', () => {
+  const day = { date: '2026-11-07', sunrise: '2026-11-07T06:45', sunset: '2026-11-07T16:45', utcOffsetSeconds: -21600 };
+  const plan = [{ ...day, window: 'PM', total: 30 }, { ...day, window: 'AM', total: 20 }];
+  const next = iso => nextSits(plan, { now: Date.parse(iso) }).sits;
+  assert.deepEqual(next('2026-11-07T02:00:00Z').map(s => s.window), ['AM', 'PM'], 'the night before');
+  assert.deepEqual(next('2026-11-07T15:00:00Z').map(s => s.window), ['AM', 'PM'], '9 in the morning');
+  const noon = next('2026-11-07T18:30:00Z');
+  assert.deepEqual(noon.map(s => s.window), ['PM'], 'half past noon');
+  assert.equal(whenLabel(noon[0], Date.parse('2026-11-07T18:30:00Z')), 'this evening');
+  assert.equal(whenLabel(next('2026-11-07T21:00:00Z')[0], Date.parse('2026-11-07T21:00:00Z')), 'this evening — on now');
+});

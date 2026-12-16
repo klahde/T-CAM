@@ -85,7 +85,7 @@ const dur = (mins) => {
   return r ? h + ' h ' + r + ' m' : h + ' h';
 };
 
-const RATING_CLASS = { prime: 'ok', good: 'ok', fair: 'warn', poor: 'bad' };
+const RATING_CLASS = { PRIME: 'ok', strong: 'ok', good: 'ok', fair: 'warn', poor: 'bad' };
 // How much to believe the pick, which is a different question from how good
 // the evening is. A prime evening at a stand nothing is known about is a
 // confident WHEN and a guessed WHERE, and the page has to be able to say that.
@@ -1007,6 +1007,7 @@ export function tonightHtml({ title = 'Tonight' } = {}) {
   <h1>Tonight</h1>
   <nav>
     <a href="/">Map</a>
+    <a href="/plan">Plan a day</a>
     <a href="/review">Review</a>
     <a href="/journal">Journal</a>
     <a href="/bucks">Bucks</a>
