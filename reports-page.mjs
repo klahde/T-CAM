@@ -52,6 +52,8 @@ function alertsCard(a) {
     for (const x of old) l.appendChild(row(x, true));
     d.appendChild(l); c.appendChild(d);
   }
+  const kept = Object.entries(a.backups || {}).filter(x => x[1].at).map(x => x[0] + ' on ' + new Date(x[1].at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+  c.appendChild(el('p', 'note', kept.length ? 'Last backed up to ' + kept.join(', and to ') + '.' : 'Not backed up yet. Make a folder called TrailCam Backup at the top of another drive and the daily sync will use it.'));
   return c;
 }
 

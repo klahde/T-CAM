@@ -7,6 +7,7 @@
  * When the fact stops being true the alert goes, seen or not.
  */
 
+import { fact } from './history.mjs';
 import { allCameras, allDeer } from './db.mjs';
 import { sightings } from './patterns.mjs';
 import { nextSits, localDate, dayGap } from './tonight.mjs';
@@ -120,6 +121,13 @@ export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFai
   const spots = suggestSpots(db, { now });
   if (spots.status === 'ready' && spots.stands.length + spots.cameras.length) {
     say('spots:ready', 'spots', 'New spot ideas are ready', `The cameras have watched for ${spots.watched} days, enough to start suggesting stand and camera spots.`, '/spots');
+  }
+  // Only once there has been a backup: nobody is nagged about one they never set up.
+  const backups = Object.values(fact(db, 'backups') ?? {});
+  const newest = Math.max(...backups.map(b => Date.parse(b.at) || 0));
+  if (backups.length && now - newest > 3 * DAY) {
+    say('backup:old', 'backup', 'Your data is not being backed up', `${newest > 0 ? `The last backup was ${nice(new Date(newest).toISOString().slice(0, 10))}.` : 'No backup has worked yet.'} ${
+      backups.find(b => b.error)?.error ? `The last try said: ${backups.find(b => b.error).error}.` : 'Check that the backup drive is plugged in.'}`, null, 'warn');
   }
   if (syncFailed) say('sync:failed', 'sync', 'The daily sync did not finish', syncFailed, null, 'warn');
   return out;

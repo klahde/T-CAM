@@ -81,7 +81,7 @@ import { journalHtml } from './journal-page.mjs';
 import { bucksHtml } from './bucks-page.mjs';
 import { importHtml } from './import-page.mjs';
 import { planHtml } from './plan-page.mjs';
-import { almanac } from './history.mjs';
+import { almanac, fact } from './history.mjs';
 import { almanacHtml } from './almanac-page.mjs';
 import { reportsHtml } from './reports-page.mjs';
 import { spotsHtml } from './spots-page.mjs';
@@ -1764,7 +1764,7 @@ export function createServer({ out = OPT.out } = {}) {
       }
       if (req.method === 'GET' && url.pathname === '/api/alerts') {
         const alerts = listAlerts(db);
-        return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length });
+        return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length, backups: fact(db, 'backups') });
       }
       if (req.method === 'POST' && url.pathname === '/api/alerts/seen') {
         const b = await readJson(req);

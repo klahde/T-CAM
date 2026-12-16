@@ -244,6 +244,22 @@ Node's built-in `http` module, so still no dependencies. It binds to
 explicitly pass `--host 0.0.0.0`, which is a deliberate choice because it
 exposes your camera locations to anything else on that network.
 
+### Backups
+
+Make a folder called `TrailCam Backup` at the top of another drive. After every
+sync, each drive that has one gets a checked copy of the database (the last 14
+days are kept) and any new photos. Photos are only added there, never removed. A
+USB drive is used whenever it is plugged in. Reports says when the last one was,
+and an alert says so if three days pass without one.
+
+```powershell
+node backup.mjs                  # now
+node backup.mjs --list           # what there is
+node backup.mjs --restore "D:\TrailCam Backup\trailcam-2026-12-15.db"
+```
+
+Stop TrailCam before restoring. What was in use is set aside, not deleted.
+
 ### Moving to another computer
 
 Copy the whole folder, with `spypoint-data`, to the new computer and double-click

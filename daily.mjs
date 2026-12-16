@@ -1,7 +1,7 @@
 /**
  * daily.mjs — what happens after each sync, once the photos and forecast are in.
  *
- *   node daily.mjs                    weather history, property lines, alerts
+ *   node daily.mjs                    weather history, property lines, backup, alerts
  *   node daily.mjs --failed "why"     the sync did not finish; say so in the app
  *
  * Each part stands alone: a weather archive having a bad day must not cost you
@@ -12,7 +12,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { openDb } from './db.mjs';
-import { updateHistory, updateTrust } from './history.mjs';
+import { updateHistory, updateTrust, fact, saveFact } from './history.mjs';
+import { backUp } from './backup.mjs';
 import { refreshGround } from './spots.mjs';
 import { updateAlerts } from './alerts.mjs';
 import { rankSits, terrainFor } from './serve.mjs';
@@ -33,6 +34,14 @@ try {
       return g && `${g.rings.length} parcel(s)${g.built ? '' : '; buildings and roads not checked'}`;
     });
   }
+  // Also after a failed sync: the day's tagging is worth keeping either way.
+  await step('Backup', async () => {
+    const r = await backUp({ out }), places = fact(db, 'backups') ?? {};
+    for (const d of r.done) places[d.place] = { at: new Date().toISOString(), photos: d.counts.photos, error: null };
+    for (const f of r.failed) places[f.place] = { ...places[f.place], error: f.error };
+    if (Object.keys(places).length) saveFact(db, 'backups', places);
+    return [...r.done.map(d => `${d.place} (${d.photos.added} new photo file(s))`), ...r.failed.map(f => `FAILED ${f.place}: ${f.error}`)].join('; ') || 'no backup folder on any drive';
+  });
   await step('Alerts', async () => {
     const plan = await fs.readFile(path.join(out, 'plan.json'), 'utf8').then(JSON.parse).catch(() => null);
     for (const a of updateAlerts(db, { plan, rank: rankSits, syncFailed: failed })) console.log(`ALERT ${a.title} | ${a.body}`);
