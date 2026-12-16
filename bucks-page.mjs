@@ -6,6 +6,7 @@
  * confirmed; see bucks.mjs for what the page deliberately does not claim.
  */
 
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
 import { registerSnippet } from './offline.mjs';
 
 const BROWSER = String.raw`
@@ -55,24 +56,26 @@ async function route() {
 }
 
 function back() {
-  const a = el('a', 'back', '← All bucks');
+  const a = el('a', 'back', '← All deer');
   a.href = '#';
   return a;
 }
 
 function renderList(bucks) {
-  document.title = 'Bucks — TrailCam';
+  document.title = 'Deer — TrailCam';
   if (!bucks.length) {
-    const c = card('No bucks named yet');
-    c.appendChild(el('p', 'note', 'Name one while tagging a visit in Review, and his history builds here.'));
+    const c = card('No deer told apart yet');
+    c.appendChild(el('p', 'note', 'In Review, tag a buck or a doe, then pick "New" under which one it is. A buck with his points counted is named for them, like 8-Point #1, and the history builds here.'));
     main.replaceChildren(c);
     return;
   }
+  const what = b => (b.sex === 'doe' ? 'Doe' : 'Buck') + (b.points ? ', ' + b.points + ' points' : '');
   const list = el('div', 'list');
-  for (const b of bucks) {
+  for (const b of [...bucks.filter(x => x.sex !== 'doe'), ...bucks.filter(x => x.sex === 'doe')]) {
     const a = el('a', 'card buck');
     a.href = '#' + b.id;
     a.appendChild(el('b', null, b.name));
+    a.appendChild(el('span', null, what(b)));
     a.appendChild(el('span', null, b.visits
       ? plural(b.visits, 'visit') + ' on ' + plural(b.cameras, 'camera')
       : 'no confirmed sightings'));
@@ -92,11 +95,36 @@ const far = m => (m < 400 ? Math.round(m * 1.09361) + ' yd' : (m / 1609.344).toF
 function renderBuck(b) {
   document.title = b.name + ' — TrailCam';
   const parts = [back(), aboutCard(b)];
-  if (b.visits) parts.push(whereCard(b), whenCard(b), historyCard(b));
+  if (b.visits) parts.push.apply(parts, [whereCard(b), whenCard(b), weatherCard(b), historyCard(b)].filter(Boolean));
   main.replaceChildren.apply(main, parts);
 }
 
-/** His name, and the way to change it. Every tag points at the buck, not the name. */
+/** Antlers change every year, so the count can too. The name stays until you change it. */
+function pointsRow(b) {
+  const row = el('p', 'points'), sel = el('select'), said = el('span', 'note');
+  const label = el('label', null, 'Points'); label.htmlFor = sel.id = 'points'; said.setAttribute('role', 'status');
+  sel.appendChild(new Option('not counted', ''));
+  for (let n = 1; n <= 40; n++) sel.appendChild(new Option(String(n), String(n)));
+  sel.value = b.points ? String(b.points) : '';
+  sel.onchange = async () => {
+    try { b.points = (await api('PATCH', '/api/bucks/' + b.id, { points: sel.value ? Number(sel.value) : null })).points; said.textContent = ' Saved.'; }
+    catch (err) { said.textContent = ' Not saved: ' + err.message; }
+  };
+  row.append(label, sel, said);
+  return row;
+}
+
+/** The weather on the visits that have any. Counts, because his hours are not known. */
+function weatherCard(b) {
+  const w = b.weather;
+  if (!w || w.visits < 3) return null;
+  const c = card('Weather when seen');
+  c.append(el('h3', null, 'Wind from'), bars(w.wind.map(x => ({ name: x.key, n: x.visits }))), el('h3', null, 'Temperature'), bars(w.temp.map(x => ({ name: x.label, n: x.visits }))));
+  c.appendChild(el('p', 'caveat', w.visits + ' of ' + b.visits + ' visits have weather recorded. This shows what the weather was, not what this deer prefers: a wind that blows most days tops the list for any deer.'));
+  return c;
+}
+
+/** The name, and the way to change it. Every tag points at the deer, not the name. */
 function nameRow(b) {
   const row = el('div', 'namerow');
   const show = focus => {
@@ -141,6 +169,7 @@ function nameRow(b) {
 function aboutCard(b) {
   const c = card(null);
   c.appendChild(nameRow(b));
+  if (b.sex !== 'doe') c.appendChild(pointsRow(b));
   if (b.visits) {
     const g = el('div', 'grid');
     const cell = (label, value) => {
@@ -156,7 +185,7 @@ function aboutCard(b) {
     cell('Last seen', date(b.lastSeen));
     c.appendChild(g);
   } else {
-    c.appendChild(el('p', 'note', 'No confirmed sightings. Tag him on a visit in Review.'));
+    c.appendChild(el('p', 'note', 'No confirmed sightings. Pick this deer on a visit in Review.'));
   }
 
   const form = el('form');
@@ -164,7 +193,7 @@ function aboutCard(b) {
   label.htmlFor = 'notes';
   const box = el('textarea');
   box.id = 'notes'; box.rows = 2; box.value = b.notes || '';
-  box.placeholder = 'Antlers, scars, anything that tells him apart';
+  box.placeholder = 'Antlers, scars, anything that tells this deer apart';
   const save = el('button', null, 'Save notes');
   save.type = 'submit';
   const said = el('span', 'note');
@@ -222,7 +251,7 @@ function whenCard(b) {
       name: new Date(x.month + '-15T12:00:00Z').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) }))));
   }
   c.appendChild(el('p', 'caveat', 'Visits counted, not a rate. A month or an hour with no visits '
-    + 'can mean he was elsewhere or that no camera was working.'));
+    + 'can mean the deer was elsewhere or that no camera was working.'));
   return c;
 }
 
@@ -268,7 +297,7 @@ function historyCard(b) {
   c.appendChild(list);
   if (moved) {
     c.appendChild(el('p', 'caveat', 'Distances are straight lines between cameras. '
-      + 'Nothing photographed the way he went.'));
+      + 'Nothing photographed the way between.'));
   }
   return c;
 }
@@ -282,9 +311,8 @@ export function bucksHtml() {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="/manifest.webmanifest">
-<title>Bucks — TrailCam</title>
+${headMeta}
+<title>Deer — TrailCam</title>
 <style>
   :root { --bg: #f6f7f5; --panel: #fff; --ink: #1a1c19; --muted: #5d6159;
           --line: #dcdfd8; --bad: #b3352b; --accent: #375a3f; }
@@ -322,6 +350,8 @@ export function bucksHtml() {
   .caveat { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line);
             color: var(--muted); font-size: 13px; }
   .list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .points { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+  .points label { margin: 0; } .points select { font: inherit; padding: 5px 8px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
   .buck { display: flex; flex-direction: column; color: var(--ink); }
   .buck:hover { border-color: var(--accent); }
   .buck b { font-size: 18px; overflow-wrap: anywhere; }
@@ -350,17 +380,12 @@ export function bucksHtml() {
   .log li:first-child { border-top: 0; padding-top: 0; }
   .log img { width: 120px; height: 80px; object-fit: cover; border-radius: 8px; flex: none; }
   @media (max-width: 480px) { .log img { width: 88px; height: 66px; } }
-</style>
+${shellStyles}</style>
 </head>
 <body>
 <header>
-  <b>Bucks</b>
-  <nav>
-    <a href="/">Map</a>
-    <a href="/tonight">Tonight</a>
-    <a href="/review">Review</a>
-    <a href="/journal">Journal</a>
-  </nav>
+  <b>Deer</b>
+  ${navHtml('/bucks')}
 </header>
 <main id="main"><p class="note">Reading the sightings…</p></main>
 <script>

@@ -28,6 +28,7 @@
  * cards below are unaffected.
  */
 
+import { headMeta, tabbarHtml, shellStyles } from './page-shell.mjs';
 import { quotaOf } from './quota.mjs';
 import { sourceDescriptors } from './tile-sources.mjs';
 import { mapStyles, mapMarkup, mapScript } from './map-view.mjs';
@@ -135,7 +136,7 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+${headMeta}
 <title>Trail Cameras</title>
 <style>
   ${mapStyles}
@@ -403,7 +404,6 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
               background: var(--glass); border-bottom: 1px solid var(--line);
               backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
   /* No room for it on a phone; the Camp report links there too. */
-  @media (max-width: 520px) { #bucksLink, #planLink { display: none; } }
   .drawhead h2 { margin: 0; font-size: 15px; }
   .drawhead button { border: none; background: none; color: var(--muted);
                      font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; }
@@ -412,6 +412,25 @@ function dashboardHtml(rows, photos, generatedAt, plan = null, stands = [], live
   .attrib { position: fixed; right: 8px; bottom: 4px; z-index: 6; margin: 0;
             padding: 2px 8px; border-radius: 5px; background: var(--glass);
             font-size: 10px; }
+${shellStyles}
+  /* The bar takes the bottom of the screen, so the map ends above it and every
+     control pinned to the map's corners comes up with it. */
+  body.alone .tabbar { display: none; }
+  #topbar { padding-top: max(6px, env(safe-area-inset-top)); }
+  @media (max-width: 700px) {
+    body { padding-bottom: 0; }
+    body:not(.alone) #map { bottom: calc(51px + env(safe-area-inset-bottom)); }
+    /* Under any open form, and clear of the map-type button in the corner. */
+    .attrib { z-index: 2; max-width: calc(100vw - 112px); }
+    .attrib .how, #map:has(.standform) ~ .attrib { display: none; }
+    body:not(.alone) .attrib { bottom: calc(55px + env(safe-area-inset-bottom)); }
+    body:not(.alone) #groundSel, body:not(.alone) #groundName { bottom: calc(129px + env(safe-area-inset-bottom)); }
+    .tb-links .tonight { display: none; }
+    #drawer { z-index: 45; padding-top: env(safe-area-inset-top); padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+    .zoom, .maptools { top: calc(58px + env(safe-area-inset-top)); }
+    .routetip, .standform.aside { top: calc(58px + env(safe-area-inset-top)); }
+    .standform.aside, .standform.tracing { top: auto; }
+  }
 </style>
 </head>
 <body>
@@ -427,10 +446,12 @@ ${mapMarkup}
     <a class="tonight first" id="tonightLink" href="/tonight" hidden>Tonight &rarr;</a>
     <a class="tonight" id="planLink" href="/plan" hidden>Plan a day</a>
     <a class="tonight" id="journalLink" href="/journal" hidden>Journal</a>
-    <a class="tonight" id="bucksLink" href="/bucks" hidden>Bucks</a>
+    <a class="tonight" id="bucksLink" href="/bucks" hidden>Deer</a>
+    <a class="tonight" id="reportsLink" href="/reports" hidden>Reports</a>
     <button id="drawerBtn" type="button">Camp report</button>
   </div>
 </div>
+${tabbarHtml('/')}
 <div id="drawer">
   <div class="drawhead">
     <h2>Camp report</h2>
@@ -721,6 +742,12 @@ const journalLink = document.getElementById('journalLink');
 if (D.live && journalLink) journalLink.hidden = false;
 const bucksLink = document.getElementById('bucksLink');
 if (D.live && bucksLink) bucksLink.hidden = false;
+const reportsLink = document.getElementById('reportsLink');
+if (D.live && reportsLink) reportsLink.hidden = false;
+// The saved copy of this page has no server behind it, so no other pages either.
+if (!D.live) document.body.classList.add('alone');
+else if (location.hash) showSpots();
+window.addEventListener('hashchange', showSpots);
 
 // ---- lightbox ---------------------------------------------------------
 // Click a photo and it expands over the page; the arrows, the arrow keys, or

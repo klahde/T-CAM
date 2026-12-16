@@ -23,6 +23,7 @@
  * answer it does give and is not dismissable.
  */
 
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
 import { registerSnippet } from './offline.mjs';
 
 const esc = s => String(s ?? '')
@@ -265,8 +266,7 @@ export function journalHtml() {
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="/manifest.webmanifest">
+${headMeta}
 <title>Sit journal — TrailCam</title>
 <style>
   :root {
@@ -363,16 +363,11 @@ export function journalHtml() {
                border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px;
                color: var(--muted); font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; }
   .sits .del:hover { color: var(--bad); border-color: var(--bad); }
-</style>
+${shellStyles}</style>
 
 <header>
   <h1>Sit journal</h1>
-  <nav>
-    <a href="/">Map</a>
-    <a href="/tonight">Tonight</a>
-    <a href="/review">Review</a>
-    <a href="/bucks">Bucks</a>
-  </nav>
+  ${navHtml('/journal')}
 </header>
 
 <main id="main"><p class="note">Reading the journal…</p></main>

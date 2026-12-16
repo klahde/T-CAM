@@ -35,6 +35,7 @@
  */
 
 import { registerSnippet } from './offline.mjs';
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
 import { browserSource as phashSource } from './phash.mjs';
 
 const esc = s => String(s ?? '')
@@ -46,12 +47,12 @@ const esc = s => String(s ?? '')
 // cannot end the block early and inject markup.
 const jsonBlock = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
 
-export function reviewHtml({ species = [], bucks = [], remaining = 0 } = {}) {
-  const payload = jsonBlock({ species, bucks, remaining });
+export function reviewHtml({ species = [], bucks = [], remaining = 0, unsorted = 0 } = {}) {
+  const payload = jsonBlock({ species, bucks, remaining, unsorted });
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+${headMeta}
 <title>Review photos — TrailCam</title>
 <style>
   :root {
@@ -108,7 +109,17 @@ export function reviewHtml({ species = [], bucks = [], remaining = 0 } = {}) {
   .tags .buck { color: var(--accent); font-weight: 600; }
   .tags button { background: none; border: 0; color: var(--bad); cursor: pointer;
                  font-size: 15px; padding: 0 4px; }
+  .tags li { flex-wrap: wrap; }
+  .tags .is { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }
+  .tags .is button { font: 600 13px/1 inherit; font-family: inherit; color: var(--ink); background: var(--bg);
+                     border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; }
+  .tags .is button[aria-pressed=true] { background: var(--accent); color: #10240f; border-color: var(--accent); }
+  .tags .is select { width: auto; flex: 1 1 120px; min-width: 0; }
+  .tags .is form { display: flex; gap: 6px; flex: 1 0 100%; }
+  .sortbar { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+  .sortbar a { color: var(--accent); font-weight: 600; }
   .empty { color: var(--muted); font-size: 13px; font-style: italic; }
+  @media (hover: none) { .keys button kbd { display: none; } .keys button { min-height: 46px; } .toast { bottom: calc(70px + env(safe-area-inset-bottom)); } }
 
   .suggest { margin-top: 10px; padding: 9px 10px 10px; border: 1px dashed var(--line);
              border-radius: 7px; }
@@ -136,15 +147,12 @@ export function reviewHtml({ species = [], bucks = [], remaining = 0 } = {}) {
   .history-row { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
   .history-row .detail { flex:1; min-width:0; }
   .history-row button { padding:7px 10px; cursor:pointer; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
-</style>
+${shellStyles}</style>
 
 <header>
   <h1>Review photos</h1>
   <span class="count" id="count"></span>
-  <a href="/">&larr; back to the map</a>
-  <a href="/tonight">Tonight &rarr;</a>
-  <a href="/journal">Journal</a>
-  <a href="/bucks">Bucks</a>
+  ${navHtml('/review')}
 </header>
 
 <main id="main"></main>
@@ -163,6 +171,8 @@ let visit = null;      // the one on screen
 let frame = 0;         // which photo of it
 let bucks = D.bucks || [];
 let busy = false;
+let sorting = location.hash === '#sort';     // going back over deer tagged before buck and doe existed
+addEventListener('hashchange', () => { sorting = location.hash === '#sort'; loadQueue(); });
 
 async function rankBucksForVisit(v) {
   if (!v) return;
@@ -247,8 +257,9 @@ async function api(method, path, body) {
 }
 
 async function loadQueue() {
-  const data = await api('GET', '/api/visits?unreviewed=1&limit=50');
+  const data = await api('GET', sorting ? '/api/visits?unsorted=1&limit=50' : '/api/visits?unreviewed=1&limit=50');
   queue = data.visits;
+  D.unsorted = data.unsorted;
   D.remaining = data.remaining;
   const history = await api('GET', '/api/recently-reviewed?limit=50');
   recentlyReviewed = history.visits || [];
@@ -306,13 +317,22 @@ const when = iso => {
 
 function render() {
   countEl.innerHTML = '<b>' + D.remaining + '</b> visit' + (D.remaining === 1 ? '' : 's')
-    + ' left to review';
+    + (sorting ? ' to sort into bucks and does' : ' left to review');
   mainEl.textContent = '';
+  if (sorting || D.unsorted) {
+    const bar = el('div', 'sortbar', sorting
+      ? 'Sorting deer you already tagged. Say buck, doe or fawn for each one. '
+      : D.unsorted + (D.unsorted === 1 ? ' deer you tagged earlier does' : ' deer you tagged earlier do') + ' not say buck or doe yet. ');
+    const go = el('a', null, sorting ? 'Back to new photos' : 'Sort them now');
+    go.href = sorting ? '#' : '#sort';
+    bar.appendChild(go);
+    mainEl.appendChild(bar);
+  }
 
   if (!visit) {
     const done = el('div', 'done');
     done.appendChild(el('h2', null, D.remaining === 0 ? 'All caught up' : 'Nothing to show'));
-    done.appendChild(el('p', null, D.remaining === 0
+    done.appendChild(el('p', null, sorting ? 'Every deer you tagged says buck, doe, fawn or not sure.' : D.remaining === 0
       ? 'Every visit has been looked at. New ones appear here after the next sync.'
       : 'No visits loaded. Run a sync, then group photos into visits.'));
     mainEl.appendChild(done);
@@ -358,6 +378,14 @@ function render() {
     });
     stage.appendChild(strip);
   }
+  // A thumb steps through the frames the way the arrow keys do.
+  let x0 = null;
+  stage.addEventListener('touchstart', e => { x0 = e.touches.length === 1 && !e.target.closest('.frames') ? e.touches[0].clientX : null; }, { passive: true });
+  stage.addEventListener('touchend', e => {
+    if (x0 === null) return;
+    const moved = e.changedTouches[0].clientX - x0, to = frame + (moved < 0 ? 1 : -1);
+    if (Math.abs(moved) > 45 && to >= 0 && to < visit.photos.length) { frame = to; render(); }
+  }, { passive: true });
   left.appendChild(stage);
   mainEl.appendChild(left);
 
@@ -398,7 +426,7 @@ function render() {
     for (const d of human) {
       const li = document.createElement('li');
       const what = el('span', 'what');
-      what.textContent = (d.count > 1 ? d.count + ' ' : '') + (d.species || 'unidentified');
+      what.textContent = (d.count > 1 ? d.count + ' ' : '') + describe(d);
       if (d.buck_name) {
         what.appendChild(document.createTextNode(' \\u2014 '));
         what.appendChild(el('span', 'buck', d.buck_name));
@@ -406,8 +434,10 @@ function render() {
       li.appendChild(what);
       const del = el('button', null, '\\u00d7');
       del.title = 'Remove this tag';
+      del.setAttribute('aria-label', 'Remove ' + describe(d));
       del.onclick = () => removeDetection(d.id);
       li.appendChild(del);
+      if (d.species === 'deer') li.appendChild(whichDeer(d));
       list.appendChild(li);
     }
   }
@@ -434,8 +464,8 @@ function render() {
       }
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = g.species + saidTxt + ' \\u2014 agree?';
-      b.onclick = () => tag(g.species);
+      b.textContent = (g.sex || g.species) + saidTxt + ' \\u2014 agree?';
+      b.onclick = () => tag(g.species, g.sex);
       box.appendChild(b);
     }
     for (const w of sug.unmapped) {
@@ -474,37 +504,17 @@ function render() {
     keys.appendChild(b);
     return b;
   };
-  addBtn('Deer', 'D', () => tag('deer'));
+  addBtn('Buck', 'B', () => tag('deer', 'buck'));
+  addBtn('Doe', 'E', () => tag('deer', 'doe'));
+  addBtn('Fawn', 'F', () => tag('deer', 'fawn'));
+  addBtn('Deer, not sure', 'D', () => tag('deer', 'unknown'));
   addBtn('Turkey', 'T', () => tag('turkey'));
   addBtn('Other', 'O', () => tag('other'));
-  addBtn('Nothing here', 'N', nothingHere);
+  if (!sorting) addBtn('Nothing here', 'N', nothingHere);
+  tagCard.appendChild(el('div', 'sub', 'One press for each animal. Two does is Doe, twice.'));
   addBtn('Next visit', 'ENTER', () => finish(true), 'wide primary');
   tagCard.appendChild(keys);
 
-  // Naming a buck is what makes a deer THIS deer across cameras and seasons.
-  const buckWrap = el('div');
-  buckWrap.appendChild(el('label', null, 'Tag the last deer as a known buck'));
-  buckWrap.appendChild(el('div', 'sub', 'Ranked by confirmed visits on this camera in the last 30 days; the closer time-of-day matches, the higher the buck appears.'));
-  const sel = document.createElement('select');
-  sel.id = 'buckSel';
-  const none = document.createElement('option');
-  none.value = ''; none.textContent = 'not a named buck';
-  sel.appendChild(none);
-  for (const b of bucks) {
-    const o = document.createElement('option');
-    o.value = String(b.id);
-    const counts = b.recentVisits
-      ? b.timeVisits + ' same-time / ' + b.recentVisits + ' recent visit' + (b.recentVisits === 1 ? '' : 's')
-      : 'no matching history';
-    o.textContent = b.name + ' (' + counts + ')';
-    sel.appendChild(o);
-  }
-  const add = document.createElement('option');
-  add.value = '__new'; add.textContent = '+ new buck\\u2026';
-  sel.appendChild(add);
-  sel.onchange = () => assignBuck(sel.value);
-  buckWrap.appendChild(sel);
-  tagCard.appendChild(buckWrap);
   side.appendChild(tagCard);
 
   const help = el('div', 'card');
@@ -571,7 +581,12 @@ function suggestions() {
     } else if (!unmapped.includes(word)) unmapped.push(word);
   }
   return {
-    mapped: Array.from(mapped, ([species, words]) => ({ species, words: [...words] })),
+    // Its word for the deer counts only when it used one: a visit it called both
+    // buck and doe is for you to sort out.
+    mapped: Array.from(mapped, ([species, words]) => {
+      const said = ['buck', 'doe', 'fawn'].filter(w => species === 'deer' && words.has(w));
+      return { species, sex: said.length === 1 ? said[0] : null, words: [...words] };
+    }),
     unmapped,
   };
 }
@@ -589,25 +604,25 @@ async function agreeAll() {
   if (!sug.mapped.length) return toast('The camera made no claim to agree with', true);
   const have = new Set(visit.detections
     .filter(d => d.source !== 'camera-ai').map(d => d.species));
-  const want = sug.mapped.map(g => g.species).filter(s => !have.has(s));
+  const want = sug.mapped.filter(g => !have.has(g.species));
   if (!want.length) return toast('Already tagged everything the camera claims');
   busy = true;
   try {
-    for (const s of want) {
-      await api('POST', '/api/detections', { photoId: photo.id, species: s, count: 1 });
+    for (const g of want) {
+      await api('POST', '/api/detections', { photoId: photo.id, species: g.species, sex: g.sex, count: 1 });
     }
     visit = await api('GET', '/api/visits/' + visit.id);
     render();
   } catch (err) { toast(err.message, true); } finally { busy = false; }
 }
 
-async function tag(species) {
+async function tag(species, sex) {
   if (busy || !visit) return;
   const photo = visit.photos[frame];
   if (!photo) return toast('No frame to tag', true);
   busy = true;
   try {
-    await api('POST', '/api/detections', { photoId: photo.id, species, count: 1 });
+    await api('POST', '/api/detections', { photoId: photo.id, species, sex: sex || null, count: 1 });
     visit = await api('GET', '/api/visits/' + visit.id);
     render();
   } catch (err) {
@@ -625,57 +640,93 @@ async function removeDetection(id) {
   } catch (err) { toast(err.message, true); } finally { busy = false; }
 }
 
-async function assignBuck(value) {
-  // A name attaches to YOUR tag, never to a machine claim: before this filter
-  // the camera's own unconfirmed 'deer' guess satisfied the deer check, and a
-  // buck could be named on a visit no person had tagged at all.
-  const deer = visit.detections.filter(d => d.species === 'deer' && d.source !== 'camera-ai');
-  if (!deer.length) { toast('Tag a deer first, then name it', true); return render(); }
-  const target = deer[deer.length - 1];
+/** "Buck, 8 points", from what the tag says and no more. */
+function describe(d) {
+  if (d.species !== 'deer') return d.species || 'unidentified';
+  const s = d.sex === 'unknown' || !d.sex ? 'Deer' : d.sex.charAt(0).toUpperCase() + d.sex.slice(1);
+  return s + (d.sex === 'unknown' ? ', not sure which kind' : '') + (d.points ? ', ' + d.points + ' points' : '');
+}
+
+async function setTag(d, patch) {
+  if (busy) return;
+  busy = true;
   try {
-    if (value === '__new') return newBuckField(target);
-    const buckId = value === '' ? null : Number(value);
-    await api('PATCH', '/api/detections/' + target.id, { buckId });
+    await api('PATCH', '/api/detections/' + d.id, patch);
     visit = await api('GET', '/api/visits/' + visit.id);
-    render();
-  } catch (err) { toast(err.message, true); render(); }
+    await rankBucksForVisit(visit);
+  } catch (err) { toast(err.message, true); }
+  busy = false;
+  render();
 }
 
 /**
- * Naming a buck happens in the page, not in a prompt().
+ * One animal's own row: what it is, how many points, and which one it is.
  *
- * prompt blocks the whole page, cannot be styled, and is dismissed by a stray
- * Escape halfway through a naming — and this screen is keyboard-driven, so
- * stray keys are the normal case rather than the exception.
+ * Attached to YOUR tag, never to the camera's guess. Points are recorded even
+ * when you cannot say which buck it was, because "an eight-pointer" is a fact
+ * about this visit on its own.
  */
-function newBuckField(target) {
-  const sel = document.getElementById('buckSel');
-  if (document.getElementById('newBuck')) return;
-  const wrap = el('div');
-  wrap.appendChild(el('label', null, 'Name this buck'));
-  const input = document.createElement('input');
-  input.id = 'newBuck';
-  input.placeholder = 'Split G2';
-  wrap.appendChild(input);
-  sel.parentNode.appendChild(wrap);
-  input.focus();
+function whichDeer(d) {
+  const box = el('div', 'is');
+  for (const [sex, label] of [['buck', 'Buck'], ['doe', 'Doe'], ['fawn', 'Fawn'], ['unknown', 'Not sure']]) {
+    const b = el('button', null, label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(d.sex === sex));
+    b.onclick = () => { if (d.sex !== sex) setTag(d, { sex }); };
+    box.appendChild(b);
+  }
+  if (d.sex === 'buck') {
+    const p = document.createElement('select');
+    p.setAttribute('aria-label', 'How many points');
+    p.appendChild(new Option('points?', ''));
+    for (let n = 1; n <= 24; n++) p.appendChild(new Option(n === 1 ? '1 point' : n + ' points', String(n)));
+    p.value = d.points ? String(d.points) : '';
+    p.onchange = () => setTag(d, { points: p.value ? Number(p.value) : null });
+    box.appendChild(p);
+  }
+  if (d.sex === 'buck' || d.sex === 'doe') {
+    const s = document.createElement('select');
+    s.setAttribute('aria-label', 'Which ' + d.sex + ' is it');
+    s.appendChild(new Option('which ' + d.sex + '? not sure', ''));
+    // Same points first: that is the question you are actually asking.
+    const mine = bucks.filter(b => b.sex === d.sex);
+    const near = b => (d.points && b.points === d.points ? 0 : 1);
+    mine.map((b, i) => [b, i]).sort((x, y) => near(x[0]) - near(y[0]) || x[1] - y[1]).forEach(([b]) => {
+      s.appendChild(new Option(b.name + (b.recentVisits ? ' (here ' + b.recentVisits + (b.recentVisits === 1 ? ' time' : ' times') + ' lately)' : ''), String(b.id)));
+    });
+    s.appendChild(new Option(d.sex === 'doe' ? '+ New doe, name her for me' : d.points ? '+ New ' + d.points + '-point, name him for me' : '+ New buck, name him for me', 'auto'));
+    s.appendChild(new Option('+ New, I will type a name', 'type'));
+    s.value = d.buck_id ? String(d.buck_id) : '';
+    s.onchange = () => {
+      if (s.value === 'type') return typeName(d, box, s);
+      if (s.value === 'auto') return newDeer(d, { autoName: true });
+      setTag(d, { buckId: s.value ? Number(s.value) : null });
+    };
+    box.appendChild(s);
+  }
+  return box;
+}
 
-  const cancel = () => { wrap.remove(); sel.value = ''; };
-  input.onkeydown = async e => {
-    e.stopPropagation();          // the page's shortcuts must not fire while typing
-    if (e.key === 'Escape') return cancel();
-    if (e.key !== 'Enter') return;
-    const name = input.value.trim();
-    if (!name) return cancel();
-    try {
-      const made = await api('POST', '/api/bucks', { name });
-      bucks = await api('GET', '/api/bucks');
-      await api('PATCH', '/api/detections/' + target.id, { buckId: made.id });
-      visit = await api('GET', '/api/visits/' + visit.id);
-      render();
-      toast('Tagged as ' + name);
-    } catch (err) { toast(err.message, true); render(); }
-  };
+async function newDeer(d, how) {
+  try {
+    const made = await api('POST', '/api/bucks', Object.assign({ sex: d.sex, points: d.points || null }, how));
+    await setTag(d, { buckId: made.id });
+    toast('Tagged as ' + made.name);
+  } catch (err) { toast(err.message, true); render(); }
+}
+
+/** Naming happens in the page, not in a prompt(), which a stray Escape dismisses. */
+function typeName(d, box, sel) {
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.placeholder = d.sex === 'doe' ? 'Old Nell' : 'Split G2'; input.maxLength = 60;
+  input.setAttribute('aria-label', 'Name');
+  const ok = el('button', null, 'Save name');
+  form.append(input, ok);
+  form.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { form.remove(); sel.value = ''; } };
+  form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) newDeer(d, { name: input.value.trim() }); };
+  box.appendChild(form);
+  input.focus();
 }
 
 /**
@@ -689,6 +740,20 @@ async function nothingHere() {
 
 async function finish(hadSomething) {
   if (busy || !visit) return;
+  if (sorting) {
+    // Every deer on it named for what it is: that visit has been looked at.
+    const left = visit.detections.some(d => d.species === 'deer' && d.source !== 'camera-ai' && !d.sex);
+    if (!left) {
+      D.remaining = Math.max(0, D.remaining - 1);
+      try { await api('POST', '/api/visits/' + visit.id + '/review', { reviewed: true }); }
+      catch (err) { toast(err.message, true); return; }
+    }
+    queue = queue.filter(v => v.id !== visit.id);
+    visit = queue[0] || null; frame = 0;
+    if (!visit) return loadQueue();
+    await rankBucksForVisit(visit);
+    return render();
+  }
   busy = true;
   try {
     await api('POST', '/api/visits/' + visit.id + '/review', { reviewed: true });
@@ -711,11 +776,14 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'd') { e.preventDefault(); tag('deer'); }
+  if (k === 'd') { e.preventDefault(); tag('deer', 'unknown'); }
+  else if (k === 'b') { e.preventDefault(); tag('deer', 'buck'); }
+  else if (k === 'e') { e.preventDefault(); tag('deer', 'doe'); }
+  else if (k === 'f') { e.preventDefault(); tag('deer', 'fawn'); }
   else if (k === 't') { e.preventDefault(); tag('turkey'); }
   else if (k === 'o') { e.preventDefault(); tag('other'); }
   else if (k === 'y') { e.preventDefault(); agreeAll(); }
-  else if (k === 'n') { e.preventDefault(); nothingHere(); }
+  else if (k === 'n' && !sorting) { e.preventDefault(); nothingHere(); }
   else if (e.key === 'Enter') { e.preventDefault(); finish(true); }
   else if (e.key === 'ArrowRight' && visit) {
     e.preventDefault();

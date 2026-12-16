@@ -1,0 +1,143 @@
+/**
+ * reports-page.mjs — alerts, the day's pick in season, and the totals.
+ *
+ * The range and the last day are in the address (#week-2026-11-07), so Back
+ * works and a report can be bookmarked.
+ */
+import { registerSnippet } from './offline.mjs';
+import { pageHtml } from './page-shell.mjs';
+
+const SCRIPT = String.raw`
+const RANGES = { week: ['Week', 7], month: ['30 days', 30], season: ['Season', 365] };
+const shift = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const f = v => v === null || v === undefined ? '–' : Math.round(v) + '°';
+const clock = h => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
+let turn = 0;
+
+async function route() {
+  const mine = ++turn, m = location.hash.match(/^#(week|month|season)(?:-(\d{4}-\d{2}-\d{2}))?$/);
+  const q = new URLSearchParams({ range: m ? m[1] : 'week' });
+  if (m && m[2]) q.set('end', m[2]);
+  try {
+    const got = await Promise.all([api('GET', '/api/reports?' + q), api('GET', '/api/alerts'), api('GET', '/api/pick')]);
+    if (mine === turn) draw(got[0], got[1], got[2]);
+  } catch (err) { if (mine === turn) failed('read the reports', err); }
+}
+
+function alertsCard(a) {
+  const c = card('Alerts');
+  const fresh = a.alerts.filter(x => !x.seen_at), old = a.alerts.filter(x => x.seen_at);
+  if (!fresh.length) c.appendChild(el('p', 'note', 'Nothing new. The daily sync checks the cameras, the forecast and new photos, and adds what it finds here.'));
+  const list = el('ul', 'plain');
+  const row = (x, done) => {
+    const li = el('li', 'alert' + (x.level === 'warn' && !done ? ' hot' : ''));
+    const t = el('div');
+    const name = el(x.href ? 'a' : 'b', null, x.title);
+    if (x.href) name.href = x.href;
+    t.append(name, el('div', 'note', x.body || ''));
+    li.appendChild(t);
+    if (!done) {
+      const b = el('button', null, 'Got it'); b.type = 'button';
+      b.setAttribute('aria-label', 'Got it: ' + x.title);
+      b.onclick = async () => { b.disabled = true; try { await api('POST', '/api/alerts/seen', { id: x.id }); route(); } catch (err) { b.disabled = false; b.textContent = 'Try again'; } };
+      li.appendChild(b);
+    }
+    return li;
+  };
+  for (const x of fresh) list.appendChild(row(x, false));
+  c.appendChild(list);
+  if (old.length) {
+    const d = el('details'), l = el('ul', 'plain');
+    d.appendChild(el('summary', 'note', plural(old.length, 'older alert') + ' still true'));
+    for (const x of old) l.appendChild(row(x, true));
+    d.appendChild(l); c.appendChild(d);
+  }
+  return c;
+}
+
+function pickCard(p) {
+  if (!p.pick) return null;
+  const c = card((p.pick.today ? 'Today, ' : 'Next, ') + dayName(p.pick.date));
+  c.append(el('p', 'big', p.line.title), el('p', null, p.line.body));
+  if (p.pick.why.length) c.appendChild(el('p', 'note', 'Why: ' + p.pick.why.join('; ') + '.'));
+  const a = el('a', null, 'See every stand for that sit'); a.href = '/plan#' + p.pick.date + '-' + p.pick.window;
+  c.appendChild(a);
+  return c;
+}
+
+function nav(r) {
+  const c = card(), chips = el('div', 'row');
+  for (const k of Object.keys(RANGES)) {
+    const b = el('button', r.range === k ? 'primary' : null, RANGES[k][0]); b.type = 'button';
+    b.setAttribute('aria-pressed', String(r.range === k));
+    b.onclick = () => { location.hash = k + '-' + r.end; };
+    chips.appendChild(b);
+  }
+  const step = (n, text) => { const b = el('button', null, text); b.type = 'button'; b.onclick = () => { location.hash = r.range + '-' + shift(r.end, n * RANGES[r.range][1]); }; return b; };
+  const later = step(1, 'Later ›'); later.disabled = r.end >= r.today;
+  chips.append(step(-1, '‹ Earlier'), later);
+  const print = el('button', null, 'Print'); print.type = 'button'; print.onclick = () => window.print();
+  chips.appendChild(print);
+  c.append(chips, el('h1', null, r.range === 'season' ? r.from.slice(0, 4) + ' season' : md(r.from) + ' to ' + md(r.to)));
+  return c;
+}
+
+function draw(r, a, p) {
+  const parts = [alertsCard(a)], pk = pickCard(p), c = nav(r);
+  if (pk) parts.unshift(pk);
+  if (!r.watched && !r.deer) {
+    c.appendChild(el('p', 'note', 'No camera is known to have been working in this stretch, so there is nothing to add up.'));
+  } else {
+    c.appendChild(grid([['Deer visits', String(r.deer)], ['Bucks', String(r.buck)], ['Does', String(r.doe)], ['Fawns', String(r.fawn)], ['Days watched, all cameras', String(r.watched)]]));
+    if (r.unsorted) { const q = el('p', 'note', plural(r.unsorted, 'visit') + ' of those ' + (r.unsorted === 1 ? 'does' : 'do') + ' not say buck or doe. '); const l = el('a', null, 'Sort them'); l.href = '/review#sort'; q.appendChild(l); c.appendChild(q); }
+    c.appendChild(el('p', 'note', r.watchedBefore
+      ? 'The stretch before had ' + plural(r.deerBefore, 'deer visit') + ' over ' + plural(r.watchedBefore, 'watched day') + '.'
+      : 'No camera was being watched in the stretch before, so there is nothing to compare with.'));
+    if (r.unreviewed) { const q = el('p', 'warn', plural(r.unreviewed, 'visit') + ' still to review, not counted here. '); const l = el('a', null, 'Review'); l.href = '/review'; q.appendChild(l); c.appendChild(q); }
+  }
+  parts.push(c);
+
+  if (r.cameras.length) {
+    const k = card('Cameras');
+    k.appendChild(table(['Camera', 'Deer visits', 'Per 100 hours', 'Days working', 'Days down'], r.cameras.map(x => [x.name, String(x.visits), x.rate === null ? 'too few hours' : x.rate.toFixed(1), String(x.liveDays), String(x.downDays)])));
+    parts.push(k);
+  }
+  if (r.deer) {
+    const h = card('Time of day');
+    const rows = [];
+    for (let i = 0; i < 24; i += 2) rows.push([clock(i), r.hours[i] + r.hours[i + 1]]);
+    h.append(bars(rows), el('p', 'note', 'Deer visits in each two hours, by the sun rather than the clock.'));
+    parts.push(h);
+  }
+  if (r.named.length) {
+    const n = card('Deer you know'), l = el('ul', 'plain');
+    for (const b of r.named) { const li = el('li'), x = el('a', null, b.name); x.href = '/bucks#' + b.id;
+      li.append(x, document.createTextNode(': ' + plural(b.visits, 'visit') + ' at ' + and(b.cameras) + ', last ' + new Date(b.last).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))); l.appendChild(li); }
+    n.appendChild(l); parts.push(n);
+  }
+  const others = Object.keys(r.species);
+  if (others.length) { const o = card('Other animals'); o.appendChild(bars(others.map(k => [cap(k), r.species[k]]).sort((x, y) => y[1] - x[1]))); parts.push(o); }
+  if (r.weather) {
+    const w = card('Weather');
+    w.appendChild(grid([['Average high', f(r.weather.hiF)], ['Average low', f(r.weather.loF)], ['Rain or melt', r.weather.precipIn.toFixed(2) + ' in'], ['Snow', r.weather.snowIn.toFixed(1) + ' in']]));
+    if (r.weather.usualHiF !== null) w.appendChild(el('p', 'note', 'Usual for these dates: high ' + f(r.weather.usualHiF) + ', low ' + f(r.weather.usualLoF) + '.'));
+    parts.push(w);
+  }
+  if (r.sits.n) { const s = card('Your sits'); s.appendChild(el('p', null, plural(r.sits.n, 'sit') + ' logged, ' + (r.sits.deer === null ? 'deer not recorded.' : plural(r.sits.deer, 'deer').replace('deers', 'deer') + ' seen.'))); parts.push(s); }
+  main.replaceChildren.apply(main, parts);
+}
+window.addEventListener('hashchange', route);
+route();
+`;
+
+export const reportsHtml = () => pageHtml({ title: 'Reports', here: '/reports', register: registerSnippet(), script: SCRIPT,
+  styles: `
+  .alert { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+  .alert:first-child { border-top: 0; }
+  .alert.hot a, .alert.hot b { color: var(--warn); }
+  .alert a { font-weight: 600; }
+  .alert button { flex: none; }
+  details { margin-top: 8px; } summary { cursor: pointer; padding: 6px 0; }
+  .big { font-size: 21px; font-weight: 650; line-height: 1.25; }
+  @media print { .pgnav, .tabbar, button { display: none !important; } .card { break-inside: avoid; } body { padding: 0; } }
+` });

@@ -83,7 +83,7 @@ test('a stand with no recorded winds is unknown, never a quiet yes', () => {
   assert.equal(ranked[0].total, 0, 'unknown scores zero, not a bonus');
   assert.ok(ranked[0].reasons.some(r => /no shooting lanes or good winds recorded/.test(r.why)),
     'it says what is missing');
-  assert.ok(ranked[0].reasons.some(r => /mark the lanes on the map/.test(r.why)),
+  assert.ok(ranked[0].reasons.some(r => /say which way it faces on the map/.test(r.why)),
     'and what to do about it');
 });
 

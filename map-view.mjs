@@ -186,7 +186,10 @@ export const mapStyles = `
                  text-shadow: 0 1px 3px rgba(0,0,0,.9); background: rgba(0,0,0,.35); }
   .layermenu { position: absolute; left: 0; bottom: 0; display: none; gap: 8px;
                background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-               padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+               padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.3);
+               flex-wrap: wrap; width: max-content; max-width: min(330px, calc(100vw - 24px));
+               max-height: min(70vh, 560px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .layermenu .ovsep { flex: 1 0 100%; }
   .layermenu button { width: 74px; height: 58px; padding: 0; border-radius: 6px;
                       cursor: pointer; border: 2px solid transparent; overflow: hidden;
                       background-size: cover; background-position: center; position: relative; }
@@ -495,6 +498,16 @@ export const mapStyles = `
   .lanetrace { margin-top: 7px; width: 100%; padding: 6px; border-radius: 6px;
                font: 600 12px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer;
                border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .spotring { position: absolute; width: 30px; height: 30px; border-radius: 50%; transform: translate(-50%, -50%);
+              border: 3px dashed #ffd66e; background: rgba(0,0,0,.25); box-shadow: 0 0 5px rgba(0,0,0,.6); }
+  .spotring.sel { width: 40px; height: 40px; border-style: solid; }
+  .facerow { display: flex; gap: 8px; align-items: center; }
+  .facerow select { flex: 1; }
+  #contours path.faceview { fill: rgba(255,196,60,.20); stroke: rgba(255,214,110,.85); stroke-width: 1.4; }
+  #contours path.facearrow { stroke: #ffd66e; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; fill: none;
+                             filter: drop-shadow(0 0 2px rgba(0,0,0,.8)); }
+  #contours circle.facegrip { fill: transparent; stroke: none; pointer-events: all; cursor: grab; touch-action: none; }
+  #contours circle.facedot { fill: #ffd66e; stroke: rgba(60,40,0,.9); stroke-width: 1.5; }
   .lanetrace.on { background: var(--accent); color: #fff; border-color: var(--accent); }
   .lanewinds { margin-top: 7px; font-size: 12px; color: var(--muted); }
   .lanewinds b { color: var(--ink); }
@@ -927,7 +940,7 @@ export const mapMarkup = String.raw`
       <div class="layermenu" id="layerMenu"></div>
     </div>
   </div>
-  <div class="attrib"><span id="credit"></span>. Drag to pan, scroll to zoom.</div>
+  <div class="attrib"><span id="credit"></span>.<span class="how"> Drag to pan, scroll to zoom.</span></div>
 `;
 
 export const mapScript = String.raw`
@@ -1071,6 +1084,20 @@ function frameFor(pts) {
 // Nothing placed at all: the continental US, wide, so panning to your ground
 // and dropping the first stand is possible rather than blocked.
 let zoom = 4, centre = { lat: 39.5, lng: -98.35 };
+let SPOTS = [], spotKey = null;
+/** #spots=<key>: put the suggestions on the map and go to that one. */
+async function showSpots() {
+  const m = location.hash.match(/^#spots=(.+)$/);
+  if (!m || !D.live) return;
+  try {
+    const d = await (await fetch('/api/spots')).json();
+    SPOTS = [...d.stands.map((s, i) => ({ ...s, name: 'Stand idea ' + (i + 1) })), ...d.cameras.map((s, i) => ({ ...s, name: 'Camera idea ' + (i + 1) }))];
+    const at = SPOTS.find(s => s.key === decodeURIComponent(m[1]));
+    if (at) { spotKey = at.key; centre = { lat: at.lat, lng: at.lng }; zoom = 17; }
+    draw();
+  } catch (err) { /* the map is still the map */ }
+}
+
 if (framePoints.length) ({ centre, zoom } = frameFor(framePoints));
 
 /**
@@ -1215,6 +1242,17 @@ function draw() {
     pinsEl.append(lab, pin);
   }
 
+  // Ideas from the New spots page, only while you came here to look at them.
+  for (const s of SPOTS) {
+    const x = projX(s.lng, zoom) - left, y = projY(s.lat, zoom) - top;
+    if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
+    const ring = el('a', 'spotring' + (s.key === spotKey ? ' sel' : ''));
+    ring.href = '/spots'; ring.title = 'Back to the list';
+    ring.style.left = x + 'px'; ring.style.top = y + 'px';
+    const lab = el('div', 'slabel', s.name);
+    lab.style.left = x + 'px'; lab.style.top = y + 'px';
+    pinsEl.append(lab, ring);
+  }
   drawMarkers(left, top, W, H);
   drawFieldLabels(left, top, W, H);
   drawRouteLabels(left, top, W, H);
@@ -2422,6 +2460,35 @@ function laneSay(ax, ay, l, i, r, a) {
     + '">' + text + '</text>';
 }
 
+/**
+ * Which way each stand faces: an arrow, and the half circle in front of it.
+ *
+ * Drawn for every stand rather than only the chosen one, unlike lanes: it is a
+ * mark the size of the pin, not a wedge over the ground, and "which way does each
+ * of these look" is a question about all of them at once. The size is the
+ * screen's, so it claims no distance. The stand being edited gets a longer one
+ * with a handle on the end.
+ */
+function facingPaths(left, top) {
+  const out = [];
+  const one = (s, deg, live) => {
+    if (!Number.isFinite(deg)) return;
+    const x = projX(s.lng, zoom) - left, y = projY(s.lat, zoom) - top;
+    const a = deg * Math.PI / 180, r = live ? 84 : 42, half = COVER.FACING_VIEW_DEG / 2 * Math.PI / 180;
+    const at = (t, d) => { const p = rimPoint(x, y, d, t); return p[0].toFixed(1) + ' ' + p[1].toFixed(1); };
+    out.push('<path class="faceview" d="M' + at(a - half, r) + 'A' + r + ' ' + r + ' 0 0 1 ' + at(a + half, r) + 'Z"></path>',
+      '<path class="facearrow" d="M' + at(a, 8) + 'L' + at(a, r) + 'M' + at(a - 0.16, r - 11) + 'L' + at(a, r) + 'L' + at(a + 0.16, r - 11) + '"></path>');
+    if (live) {
+      const [gx, gy] = rimPoint(x, y, r, a);
+      out.push('<circle class="facegrip" cx="' + gx.toFixed(1) + '" cy="' + gy.toFixed(1) + '" r="24"></circle>'
+        + '<circle class="facedot" cx="' + gx.toFixed(1) + '" cy="' + gy.toFixed(1) + '" r="7" pointer-events="none"></circle>');
+    }
+  };
+  for (const s of STANDS) if (!(laneForm && laneForm.standId === s.id)) one(s, s.facing_deg, false);
+  if (laneForm) one(laneForm.stand, laneForm.facing, true);
+  return out;
+}
+
 function lanePaths(left, top) {
   const out = [];
   const sets = [];
@@ -2998,7 +3065,7 @@ function parcelPaths(left, top) {
     .concat(out)
     .concat(routePaths(left, top))
     .concat(walkPaths(left, top))
-    .concat(lanePaths(left, top))
+    .concat(facingPaths(left, top), lanePaths(left, top))
     .concat(trackPaths(left, top))
     .concat(measurePaths(left, top));
 }
@@ -3215,9 +3282,13 @@ function showStandReport(s) {
   const windRow = el('div', 'fact');
   windRow.appendChild(el('span', null, 'Huntable winds'));
   windRow.appendChild(el('b', null, winds.length
-    ? winds.join(', ') + (s.windSource === 'lanes' ? ' (from its lanes)' : '')
+    ? winds.join(', ') + ({ lanes: ' (from its lanes)', facing: ' (from the way it faces)' }[s.windSource] || '')
     : 'not recorded'));
   selPanel.appendChild(windRow);
+  const faceFact = el('div', 'fact');
+  faceFact.append(el('span', null, 'Faces'), el('b', null, Number.isFinite(s.facing_deg)
+    ? COVER.COMPASS[Math.round(s.facing_deg / 22.5) % 16] + ', ' + Math.round(s.facing_deg) + '\u00b0' : 'not set'));
+  selPanel.appendChild(faceFact);
   if (s.lanes && s.lanes.length) {
     const geo = COVER.laneGeometries({ lat: s.lat, lng: s.lng }, s.lanes);
     const longest = geo.length ? Math.max(...geo.map(g => g.metres)) : 0;
@@ -3423,6 +3494,13 @@ function showCameraPanel(c) {
   }
 
   if (c.view) {
+    const wide = document.createElement('select');
+    wide.setAttribute('aria-label', 'How wide ' + c.name + ' sees');
+    const now = Math.round((c.view.spread || 21) * 2);
+    for (const w of [...new Set([now, 30, 42, 55, 70, 90, 120])].sort((a, b) => a - b)) wide.appendChild(new Option('sees ' + w + '\u00b0 wide', String(w)));
+    wide.value = String(now);
+    wide.onchange = () => setCameraFacing(c.id, { to: c.view.to, spread: Number(wide.value) / 2 });
+    btns.appendChild(wide);
     const clr = document.createElement('button');
     clr.type = 'button'; clr.textContent = 'Clear facing';
     // Reachable on purpose. A bearing recorded before the camera was moved is
@@ -3825,6 +3903,17 @@ function openStandForm(stand) {
   // so the boxes in this form and the handles on the cone are measuring from
   // the same point rather than from two snapshots of it.
   const at = { lat: stand.lat, lng: stand.lng };
+  // Which way you look when you sit. Kept apart from the lanes: a stand faces one
+  // way and may be shot from down several.
+  const faceRow = el('div', 'facerow'), face = document.createElement('select'), faceSay = el('span', 'hint', '');
+  const faceLabel = el('label', null, 'Which way it faces');
+  face.id = 'standFacing'; faceLabel.htmlFor = face.id;
+  face.appendChild(new Option('not set', ''));
+  COVER.COMPASS.forEach((p, i) => face.appendChild(new Option(p, String(i * 22.5))));
+  face.onchange = () => { laneForm.facing = face.value === '' ? null : Number(face.value); paintWinds(); draw(); };
+  faceRow.append(face, faceSay);
+  form.insertBefore(faceLabel, fields);
+  form.insertBefore(faceRow, fields);
   form.insertBefore(el('label', null, 'Shooting lanes'), fields);
   const laneList = el('div', 'lanelist');
   const laneWinds = el('div', 'lanewinds');
@@ -3963,9 +4052,16 @@ function openStandForm(stand) {
 
   /** The answer the lanes add up to, and the state of the trace button. */
   const paintWinds = () => {
+    const facing = laneForm ? laneForm.facing : stand.facing_deg;
+    const faced = Number.isFinite(facing);
+    face.value = faced ? String(Math.round(facing / 22.5) % 16 * 22.5) : '';
+    faceSay.textContent = faced ? Math.round(facing) + '\u00b0. Drag the yellow arrow to fine-tune.' : 'Pick one and an arrow appears.';
     const derived = COVER.huntableFromLanes(at, lanes);
     laneWinds.textContent = '';
-    if (!derived) {
+    if (!derived && faced && !chosen.size) {
+      laneWinds.append('Huntable on ', el('b', null, COVER.huntableFromFacing(facing).join(', ')),
+        ' \u2014 worked out from the 180\u00b0 in front of you, so your scent blows behind. Trace lanes for a closer answer.');
+    } else if (!derived) {
       laneWinds.appendChild(el('span', null,
         'None marked. Press Trace and click where you can shoot to \u2014 '
         + 'one click per lane. Then say how far and how wide each one is, '
@@ -4096,6 +4192,7 @@ function openStandForm(stand) {
     standId: stand.id || null,
     stand: at,
     lanes,
+    facing: Number.isFinite(stand.facing_deg) ? stand.facing_deg : null,
     // Two callbacks, because the two things that change the lanes need
     // different work and one of them cannot do the other's.
     //
@@ -4123,6 +4220,7 @@ function openStandForm(stand) {
         lat: stand.lat, lng: stand.lng,
         goodWinds: [...chosen],
         lanes,
+        facingDeg: laneForm ? laneForm.facing : null,
         notes: notes.value || null,
       };
       if (isNew) await apiWrite('POST', '/api/stands', body);
@@ -4535,6 +4633,14 @@ addEventListener('resize', () => { if (V3) size3dCanvas(); });
 // this usable on a phone, where the open tree is a third of the screen. No
 // state is kept: the tree opens fresh each visit, expanded, because a tool
 // you cannot see is a tool you forget the map has.
+// Open, the list covers half a phone's map. There it starts shut, and shuts
+// again once a tool is picked so the ground it works on can be seen.
+if (window.innerWidth <= 700) document.getElementById('tooltree').classList.add('closed');
+document.getElementById('tooltree').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (window.innerWidth <= 700 && b && b.id !== 'ttRoot' && !b.classList.contains('tt-head')) // capture: the buttons stop their own clicks
+    document.getElementById('tooltree').classList.add('closed');
+}, true);
 document.getElementById('ttRoot').onclick = ev => {
   ev.stopPropagation();
   document.getElementById('tooltree').classList.toggle('closed');
@@ -4574,6 +4680,7 @@ function paintControl() {
 
   menuEl.textContent = '';
   for (const [key, def] of Object.entries(LAYERS)) {
+    if (def.group === 'past') continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = key === layerKey ? 'on' : '';
@@ -4593,6 +4700,36 @@ function paintControl() {
   // Overlays are checkboxes rather than a choice: they stack on any base map,
   // and several can be on at once. The label stopped naming the DNR when the
   // LiDAR shade joined them; each row's tooltip says where it comes from.
+  // Other years and other flights of the same ground. Names rather than swatches:
+  // fourteen previews would be fourteen slow downloads every time this opened.
+  menuEl.appendChild(el('div', 'ovsep', 'Other aerials'));
+  for (const [key, def] of Object.entries(LAYERS)) {
+    if (def.group !== 'past') continue;
+    const b = el('button', 'ovbtn' + (key === layerKey ? ' on' : ''), (key === layerKey ? '\u25c9 ' : '\u25cb ') + def.label);
+    b.type = 'button'; b.title = def.note;
+    b.onclick = ev => {
+      ev.stopPropagation();
+      layerKey = key; saveLayer(key);
+      if (zoom > def.maxZoom) zoom = def.maxZoom;
+      paintControl(); draw();
+    };
+    menuEl.appendChild(b);
+  }
+  // Google does not let another program draw or keep its pictures without a paid
+  // key, so these open its own site at this spot instead.
+  menuEl.appendChild(el('div', 'ovsep', 'Open this spot in'));
+  const here = () => [centre.lat.toFixed(5), centre.lng.toFixed(5)];
+  for (const [name, url] of [
+    ['Google Maps', (a, o) => 'https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=' + Math.min(20, zoom) + '&center=' + a + ',' + o],
+    ['Google Earth', (a, o) => 'https://earth.google.com/web/@' + a + ',' + o + ',300a,1500d,35y,0h,0t,0r'],
+    ['Bing Maps', (a, o) => 'https://www.bing.com/maps?style=h&lvl=' + Math.min(19, zoom) + '&cp=' + a + '~' + o],
+  ]) {
+    const b = el('button', 'ovbtn', name + ' \u2197');
+    b.type = 'button'; b.title = 'Opens ' + name + ' in a new tab, and tells it where the map is centred';
+    b.onclick = ev => { ev.stopPropagation(); const h = here(); window.open(url(h[0], h[1]), '_blank', 'noopener'); };
+    menuEl.appendChild(b);
+  }
+
   const sep = el('div', 'ovsep', 'Overlays');
   menuEl.appendChild(sep);
   for (const [key, def] of Object.entries(OVERLAYS)) {
@@ -4767,6 +4904,13 @@ mapEl.addEventListener('click', e => {
  */
 contoursEl.addEventListener('pointerdown', e => {
   if (!laneForm) return;
+  if (e.target.closest && e.target.closest('.facegrip')) {
+    e.preventDefault();
+    gripDrag = { kind: 'facing' };
+    try { contoursEl.setPointerCapture(e.pointerId); } catch (err) { /* mouse still fine */ }
+    mapEl.classList.add('gripping');
+    return;
+  }
   const g = e.target.closest && e.target.closest('.lanegrip');
   if (!g) return;
   e.preventDefault();
@@ -4780,6 +4924,14 @@ contoursEl.addEventListener('pointerdown', e => {
 
 contoursEl.addEventListener('pointermove', e => {
   if (!gripDrag || !laneForm) return;
+  if (gripDrag.kind === 'facing') {
+    const box = mapEl.getBoundingClientRect();
+    const to = pixelToLatLng(e.clientX - box.left, e.clientY - box.top);
+    laneForm.facing = Math.round(COVER.bearing(laneForm.stand.lat, laneForm.stand.lng, to.lat, to.lng)) % 360;
+    laneForm.onNumbers();
+    draw();
+    return;
+  }
   const lane = laneForm.lanes[gripDrag.i];
   if (!lane || !Array.isArray(lane.to)) return;
   const r = mapEl.getBoundingClientRect();
@@ -5698,7 +5850,10 @@ function heatFillControls() {
   fill(heatWho, (add, group) => {
     const yours = group('Your tags');
     add(yours, 'yours:deer', 'all deer, your tags');
-    if (HEAT.bucks.length) add(yours, 'yours:named', 'any named buck');
+    add(yours, 'yours:buck', 'bucks, your tags');
+    add(yours, 'yours:doe', 'does, your tags');
+    add(yours, 'yours:fawn', 'fawns, your tags');
+    if (HEAT.bucks.length) add(yours, 'yours:named', 'any deer you named');
     for (const b of HEAT.bucks) add(yours, 'yours:' + b.id, b.name);
     const cam = group("The camera's guesses");
     add(cam, 'camera:deer', "all deer, camera's guess");
@@ -5719,11 +5874,13 @@ function heatFillControls() {
 // One list per condition, and every one that is set has to hold.
 const heatAxes = ${JSON.stringify(CONDITIONS.map(a => ({ key: a.key, label: a.label, tier: a.tier,
     buckets: a.buckets.map(b => ({ key: b.key, label: b.label })) })))};
-const heatPicks = heatAxes.map(a => {
+// Wind appears twice. Two choices on one list mean either will do, which is how a
+// stand good on both NW and N is asked about in one go.
+const heatPicks = heatAxes.flatMap(a => (a.key === 'wind' ? [a, { ...a, again: true }] : [a])).map(a => {
   const s = document.createElement('select');
-  s.id = 'heat-' + a.key;
-  s.setAttribute('aria-label', a.label);
-  s.appendChild(new Option({ light: 'any light', moonup: 'moon up or down', weekday: 'any day' }[a.key]
+  s.id = 'heat-' + a.key + (a.again ? '2' : '');
+  s.setAttribute('aria-label', a.again ? 'Or a second wind' : a.label);
+  s.appendChild(new Option(a.again ? 'or a second wind' : { light: 'any light', moonup: 'moon up or down', weekday: 'any day' }[a.key]
     || 'any ' + a.label.toLowerCase(), ''));
   for (const b of a.buckets) s.appendChild(new Option(a.key === 'wind' ? b.label + ' wind' : b.label, a.key + ':' + b.key));
   heatConds.appendChild(s);
@@ -5823,7 +5980,7 @@ function heatHalo(cameraId, x, y) {
 
 /** Said when a filter is one no collar study has ever backed. */
 function heatFolklore() {
-  const on = heatAxes.filter((a, i) => a.tier === 'D' && heatPicks[i].value)
+  const on = heatAxes.filter(a => a.tier === 'D' && heatSel('heat-' + a.key).value)
     .map(a => (a.key === 'pressure' ? 'barometer' : 'moon'));
   return on.length ? ' Collar studies find no effect from the ' + [...new Set(on)].join(' or the ')
     + ', so treat a difference here as a question, not an answer.' : '';

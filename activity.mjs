@@ -58,16 +58,18 @@ export const CONDITIONS = [...AXES,
 
 /** ['wind:NW', 'moon:full'] → the axes and choices, or a refusal. */
 function conditionsFor(asked) {
-  const seen = new Set();
-  return asked.map(c => {
+  // Different lists all have to hold; two picks off ONE list mean either will do.
+  const byAxis = new Map();
+  for (const c of asked) {
     const [key, bucket] = String(c).split(':');
     const axis = CONDITIONS.find(a => a.key === key);
     const choice = axis?.buckets.find(b => b.key === bucket);
     if (!choice) throw new Error('unknown condition');
-    if (seen.has(key)) throw new Error('one choice of ' + axis.label.toLowerCase() + ' at a time');
-    seen.add(key);
-    return { of: axis.of, wants: choice.any ?? [choice.key] };
-  });
+    const had = byAxis.get(key) ?? { of: axis.of, wants: [] };
+    had.wants.push(...(choice.any ?? [choice.key]));
+    byAxis.set(key, had);
+  }
+  return [...byAxis.values()];
 }
 
 export const RANGES = ['all', '7', '30', 'season', 'last-season', 'custom'];
@@ -107,7 +109,7 @@ export const inHours = (hour, [from, to]) =>
   (from < to ? hour >= from && hour < to : hour >= from || hour < to);
 
 /**
- * who      'deer' | 'named' | 'vendor-buck' | 'vendor-doe' | a buck's id
+ * who      'deer' | 'buck' | 'doe' | 'fawn' | 'named' | 'vendor-buck' | 'vendor-doe' | a buck's id
  * source   'yours' | 'camera'
  * hours    [from, to) in sun time, or null
  * conditions  'axis:choice' strings from CONDITIONS, all of which must hold
@@ -124,9 +126,12 @@ export function activity(db, { who = 'deer', source = 'yours', range = 'all', fr
 
   const query = { source, species: 'deer' };
   if (who === 'vendor-buck' || who === 'vendor-doe') {
-    // Only the camera sorts deer this way; your own tags name an animal or not.
+    // Only the camera sorts deer this way; your own tags say so themselves.
     if (source !== 'camera') throw new Error('only the camera\'s guesses say buck or doe');
     query.vendorWord = who.slice(7);
+  } else if (['buck', 'doe', 'fawn'].includes(who)) {
+    if (source !== 'yours') throw new Error('for the camera\'s own words, ask for vendor-buck or vendor-doe');
+    query.sex = who;
   } else if (who !== 'deer') {
     if (source !== 'yours') throw new Error('a named buck comes only from your own tags');
     query.species = null;

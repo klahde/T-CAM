@@ -15,7 +15,8 @@
  * it refuses them below a floor.
  */
 
-import { cameraWhere, distanceM } from './db.mjs';
+import { cameraWhere, distanceM, checkPoints } from './db.mjs';
+import { octantOf, bandKey, TEMP_BANDS } from './patterns.mjs';
 import { bandFor, BANDS } from './estimate.mjs';
 import { dayOf } from './camera-days.mjs';
 import { photoContext } from './photo-context.mjs';
@@ -77,7 +78,7 @@ const tally = (rows, keyOf) => {
 /** The figures that fit on one card. */
 function summary(buck, s) {
   return {
-    id: buck.id, name: buck.name, notes: buck.notes,
+    id: buck.id, name: buck.name, notes: buck.notes, sex: buck.sex, points: buck.points,
     visits: s.length, frames: s.reduce((n, r) => n + r.frames, 0),
     days: new Set(s.map(r => r.day)).size,
     cameras: new Set(s.map(r => r.cameraId)).size,
@@ -105,21 +106,28 @@ export function buckProfile(db, buckId, { now = new Date() } = {}) {
     const last = s.findLast(r => r.cameraId === id);
     return { id, name: last.cameraName, property: last.property, visits, lastSeen: last.takenAt };
   }).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name));
+  const seen = s.map(({ ms, at, ...r }) => {
+    const c = photoContext(db, r.photoId, { now });
+    return { ...r, conditions: c?.conditions ?? null, sky: c?.sky ?? null };
+  }).reverse();
+  const known = seen.filter(r => r.conditions);
+  const winds = tally(known.filter(r => octantOf(r.conditions.windDir)), r => octantOf(r.conditions.windDir));
+  const temps = tally(known.filter(r => bandKey(TEMP_BANDS, r.conditions.tempF)), r => bandKey(TEMP_BANDS, r.conditions.tempF));
   return {
     ...summary(buck, s),
+    weather: { visits: known.length,
+      wind: [...winds].map(([key, visits]) => ({ key, visits })).sort((a, b) => b.visits - a.visits),
+      temp: TEMP_BANDS.map(t => ({ key: t.key, label: t.label, visits: temps.get(t.key) ?? 0 })).filter(t => t.visits) },
     byCamera: cameras,
     byBand: [...BANDS, 'unknown'].map(band => ({ band, visits: bands.get(band) ?? 0 }))
       .filter(b => b.band !== 'unknown' || b.visits),
     byMonth: [...months].map(([month, visits]) => ({ month, visits })),
-    sightings: s.map(({ ms, at, ...r }) => {
-      const c = photoContext(db, r.photoId, { now });
-      return { ...r, conditions: c?.conditions ?? null, sky: c?.sky ?? null };
-    }).reverse(),
+    sightings: seen,
   };
 }
 
 /** Rename a buck or change his notes. A name already taken is refused, never merged. */
-export function updateBuck(db, id, { name, notes } = {}) {
+export function updateBuck(db, id, { name, notes, points } = {}) {
   const buck = db.prepare('SELECT * FROM bucks WHERE id = ?').get(id);
   if (!buck) return null;
   const next = name === undefined ? buck.name : String(name ?? '').trim();
@@ -128,6 +136,8 @@ export function updateBuck(db, id, { name, notes } = {}) {
     throw new Error(`there is already a buck called ${next}`);
   }
   const text = notes === undefined ? buck.notes : String(notes ?? '').trim() || null;
-  db.prepare('UPDATE bucks SET name = ?, notes = ? WHERE id = ?').run(next, text, id);
+  const tines = points === undefined ? buck.points : points;
+  checkPoints(tines, buck.sex);
+  db.prepare('UPDATE bucks SET name = ?, notes = ?, points = ? WHERE id = ?').run(next, text, tines, id);
   return db.prepare('SELECT * FROM bucks WHERE id = ?').get(id);
 }

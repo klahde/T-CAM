@@ -44,7 +44,7 @@ test('photos already stored are moved to the right instant, once', () => {
   reviewVisit(db, 1, { notes: 'the big one' });
   // Put the store back to the version that held the mistake.
   db.exec('ALTER TABLE camera_days DROP COLUMN source');
-  db.prepare('DELETE FROM schema_version WHERE version >= 24').run();
+  db.prepare('DELETE FROM schema_version WHERE version = 24').run();
   db.close();
   for (let i = 0; i < 2; i++) { db = openDb(out); if (i === 0) db.close(); }
   const at = id => db.prepare('SELECT * FROM photos WHERE id = ?').get('spypoint:' + id);

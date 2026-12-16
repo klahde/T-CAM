@@ -699,7 +699,25 @@ answer the question for itself.
 
 ---
 
-## 14. No stand suggester: the tool does not invent places
+## 14. Suggesting places: removed, then brought back on evidence
+
+### Back, on 2026-12-15, with a different question
+
+The owner of this fork asked for spot ideas after a month of data. The objection
+recorded below still stands, and the new `spots.mjs` is built around it:
+
+- **The photographs choose.** A stand idea needs a camera nearby with deer in
+  daylight, on days it was known to be working. Terrain and sign only say where
+  near that camera. No deer, no idea.
+- **Nothing for 30 watched days.** Days with a sync record, not days owned.
+- **Unknown is never yes.** Parcel lines that could not be read mean no ideas at
+  all. Roads that could not be checked are said on the page.
+- **Roads and buildings rule a place out** before it is scored. `builtup.mjs` is
+  back for this, with its tests. A missing building usually means nobody drew
+  it, and the page says so.
+- **It is a place to walk.** Turned down once, it does not return.
+
+### As it was decided in September
 
 Kent's call, made 2026-09-08 and confirmed 2026-09-10. The commit that made it
 on the 8th was never pushed, and section 13 landed on main in the meantime, so

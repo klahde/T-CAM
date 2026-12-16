@@ -134,12 +134,14 @@ Run it: `start-trailcam.cmd`. It syncs, plans, then serves on
 
 ## Not working / not built
 
-- **The stand suggester is gone, 2026-09-10** — with `builtup.mjs`,
-  `/api/suggest-stands`, the button and 52 tests; Kent's call, reasoning in
-  `design.md` §14. The OSM building-coverage hole that was documented here
-  went with it: the built-up filter existed only to keep suggestions out of
-  yards, and there are no suggestions.
-
+- **New on 2026-12-15, tested on invented data but not yet through a real
+  season**: spot ideas (`spots.mjs`), the September to November daily pick and
+  alerts (`alerts.mjs`), reports, and winds from the way a stand faces. The
+  weather history and forecast track record (`history.mjs`) did run live.
+- **The phone layout was checked in Chrome at 390 by 844**, every page, for
+  sideways scroll, small buttons and text boxes that make iOS zoom. It has not
+  been on a real iPhone.
+- **The Windows notification** for an alert has been parsed, not seen.
 - **Real photos arrived 2026-08-29** — the cameras came back to life after
   nine silent months: 4 cameras transmitting, 30 photos the first day. The
   first real run found exactly the class of bug this section predicted: the
@@ -434,7 +436,7 @@ to see the real DCIM layout.
    condition it picks is one you would have picked, and that the rates are not
    being carried by a handful of hours.
 6. Moultrie, if a capture arrives.
-7. Historical imagery, if a working NAIP endpoint can be found.
+7. Done 2026-12-15: past aerials, from the state, USGS and Esri's archive.
 
 **Settled 2026-08-28: the sixteen wind tick-boxes are gone.** Kent's call. Two
 inputs for one answer is how they drift apart, and the boxes were the worse of

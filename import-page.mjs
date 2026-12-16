@@ -6,6 +6,9 @@
  * computer; serve.mjs refuses everybody else and this page says so.
  */
 
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
+import { registerSnippet } from './offline.mjs';
+
 const BROWSER = String.raw`
 const main = document.getElementById('main');
 const el = (tag, cls, text) => {
@@ -196,7 +199,7 @@ export function importHtml() {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+${headMeta}
 <title>Load an SD card — TrailCam</title>
 <style>
   :root { --bg: #f6f7f5; --panel: #fff; --ink: #1a1c19; --muted: #5d6159;
@@ -235,15 +238,16 @@ export function importHtml() {
   .grid b { font-variant-numeric: tabular-nums; }
   .held { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
   progress { width: 100%; height: 12px; accent-color: var(--accent); }
-</style>
+${shellStyles}</style>
 </head>
 <body>
 <header>
   <b>Load an SD card</b>
-  <nav><a href="/">Map</a><a href="/review">Review</a><a href="/bucks">Bucks</a></nav>
+  ${navHtml('/import')}
 </header>
 <main id="main"><p class="note">Looking for a card…</p></main>
 <script>
+${registerSnippet()}
 ${BROWSER}
 </script>
 </body>

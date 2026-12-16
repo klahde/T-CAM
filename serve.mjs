@@ -33,7 +33,7 @@ import {
   groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions, recentlyReviewedVisits,
   detectionsForVisit, addDetection, updateDetection, deleteDetection, checkDetection,
   setCameraView, setCameraPlacement, cameraPoint, cameraDays, cameraLocationHistory,
-  allBucks, rankedBucksForVisit, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
+  allBucks, allDeer, nextDeerName, unsortedDeer, rankedBucksForVisit, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
   upsertProperty, allProperties, assignPropertyMembers, setPhotoPhash, emptyBaseline,
   saveWindClimatology, windClimatology,
   allRoutes, routesForStand, createRoute, updateRoute, deleteRoute, routeById,
@@ -81,9 +81,16 @@ import { journalHtml } from './journal-page.mjs';
 import { bucksHtml } from './bucks-page.mjs';
 import { importHtml } from './import-page.mjs';
 import { planHtml } from './plan-page.mjs';
+import { almanac } from './history.mjs';
+import { almanacHtml } from './almanac-page.mjs';
+import { reportsHtml } from './reports-page.mjs';
+import { spotsHtml } from './spots-page.mjs';
+import { report } from './reports.mjs';
+import { suggestSpots } from './spots.mjs';
+import { dailyPick, pickLine, listAlerts, markSeen } from './alerts.mjs';
 import { findCards, scanCard, whoseCard, planImport, runImport } from './card-import.mjs';
 import { buckList, buckProfile, updateBuck } from './bucks.mjs';
-import { swSource, manifest, iconSvg } from './offline.mjs';
+import { swSource, manifest, iconSvg, iconPng } from './offline.mjs';
 import {
   fetchArchive, climatology, standCoverage, SEASON_MONTHS,
 } from './wind-history.mjs';
@@ -597,7 +604,7 @@ function standTerrainLookup(db) {
  * drift, and the two screens disagreeing about which stand to sit is exactly
  * the failure that would destroy trust in both of them.
  */
-function rankSits(db, sits, { now = Date.now() } = {}) {
+export function rankSits(db, sits, { now = Date.now() } = {}) {
   // Confirmed detections per camera, attached to the stands each camera
   // covers. Kept alongside the conditional rates below because "how busy has
   // this camera been lately" is a different and simpler question from "what
@@ -785,7 +792,7 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && (url.pathname === '/review' || url.pathname === '/review/')) {
         return send(res, 200, 'text/html; charset=utf-8', reviewHtml({
           species: SPECIES, deerClasses: DEER_CLASS,
-          bucks: allBucks(db),
+          bucks: allDeer(db), unsorted: unsortedDeer(db),
           remaining: allVisits(db, { unreviewed: true, limit: 100000 }).length,
         }));
       }
@@ -803,6 +810,8 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/icon.svg') {
         return send(res, 200, 'image/svg+xml', iconSvg());
       }
+      const icon = req.method === 'GET' && url.pathname.match(/^\/icon-(180|192|512)\.png$/);
+      if (icon) return send(res, 200, 'image/png', iconPng(Number(icon[1])));
 
       // The season, and what it is entitled to claim from it.
       if (req.method === 'GET' && (url.pathname === '/bucks' || url.pathname === '/bucks/')) {
@@ -811,6 +820,9 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/plan') {
         return send(res, 200, 'text/html; charset=utf-8', planHtml());
       }
+      const simple = req.method === 'GET'
+        && { '/almanac': almanacHtml, '/reports': reportsHtml, '/spots': spotsHtml }[url.pathname];
+      if (simple) return send(res, 200, 'text/html; charset=utf-8', simple());
       if (req.method === 'GET' && url.pathname === '/import') {
         return send(res, 200, 'text/html; charset=utf-8', importHtml());
       }
@@ -1010,7 +1022,7 @@ export function createServer({ out = OPT.out } = {}) {
             return sendJson(res, 201, createStand(db, {
               name: b.name, type: b.type, lat: Number(b.lat), lng: Number(b.lng),
               propertyId: b.propertyId ?? null, goodWinds: b.goodWinds ?? null,
-              notes: b.notes ?? null, lanes: b.lanes ?? null,
+              notes: b.notes ?? null, lanes: b.lanes ?? null, facingDeg: b.facingDeg ?? null,
             }));
           } catch (err) {
             // A bad stand is the caller's mistake, not a server fault, and the
@@ -1026,7 +1038,7 @@ export function createServer({ out = OPT.out } = {}) {
           const b = await readJson(req);
           try {
             const patch = {};
-            for (const k of ['name', 'type', 'notes', 'goodWinds', 'propertyId', 'lanes']) {
+            for (const k of ['name', 'type', 'notes', 'goodWinds', 'propertyId', 'lanes', 'facingDeg']) {
               if (b[k] !== undefined) patch[k] = b[k];
             }
             if (b.lat !== undefined) patch.lat = Number(b.lat);
@@ -1220,7 +1232,8 @@ export function createServer({ out = OPT.out } = {}) {
         const unreviewed = url.searchParams.get('unreviewed') === '1';
         const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 50));
         const cameraId = url.searchParams.get('camera') || null;
-        const visits = allVisits(db, { unreviewed, limit, cameraId }).map(v => {
+        const unsorted = url.searchParams.get('unsorted') === '1';
+        const visits = allVisits(db, { unreviewed, unsorted, limit, cameraId }).map(v => {
           const rows = photosForVisit(db, v.id);
           return {
             ...v,
@@ -1235,7 +1248,8 @@ export function createServer({ out = OPT.out } = {}) {
           visits,
           // Counted separately from the page, so the queue can say how much is
           // left rather than how much it happened to fetch.
-          remaining: allVisits(db, { unreviewed: true, limit: 100000 }).length,
+          remaining: allVisits(db, { unreviewed: !unsorted, unsorted, limit: 100000 }).length,
+          unsorted: unsortedDeer(db),
           species: SPECIES, deerClasses: DEER_CLASS,
         });
       }
@@ -1310,7 +1324,7 @@ export function createServer({ out = OPT.out } = {}) {
             if (!b.photoId) throw new Error('a detection needs a photo');
             const spec = {
               photoId: b.photoId, species: b.species ?? null,
-              count: Number(b.count) || 1, buckId: b.buckId ?? null,
+              count: Number(b.count) || 1, buckId: b.buckId ?? null, sex: b.sex ?? null, points: b.points ?? null,
               // Anything created here came from a person looking at the frame.
               source: 'manual', confirmed: b.confirmed !== false, notes: b.notes ?? null,
             };
@@ -1348,7 +1362,7 @@ export function createServer({ out = OPT.out } = {}) {
           const b = await readJson(req);
           try {
             const patch = {};
-            for (const k of ['species', 'count', 'buckId', 'confirmed', 'notes']) {
+            for (const k of ['species', 'count', 'buckId', 'sex', 'points', 'confirmed', 'notes']) {
               if (b[k] !== undefined) patch[k] = b[k];
             }
             return sendJson(res, 200, updateDetection(db, id, patch));
@@ -1378,7 +1392,7 @@ export function createServer({ out = OPT.out } = {}) {
       if (buckMatch && req.method === 'PATCH' && !buckMatch[2]) {
         const b = await readJson(req);
         try {
-          const buck = updateBuck(db, Number(buckMatch[1]), { name: b.name, notes: b.notes });
+          const buck = updateBuck(db, Number(buckMatch[1]), { name: b.name, notes: b.notes, points: b.points });
           if (!buck) return sendJson(res, 404, { error: `no buck ${buckMatch[1]}` });
           return sendJson(res, 200, buck);
         } catch (err) {
@@ -1387,13 +1401,15 @@ export function createServer({ out = OPT.out } = {}) {
       }
 
       if (url.pathname === '/api/bucks') {
-        if (req.method === 'GET') return sendJson(res, 200, allBucks(db));
+        if (req.method === 'GET') return sendJson(res, 200, allDeer(db));
         if (req.method === 'POST') {
           const b = await readJson(req);
-          const name = (b.name ?? '').trim();
+          const sex = b.sex ?? 'buck', points = b.points ?? null;
+          // Asked to pick a name: "8-Point #2", the next one free.
+          const name = b.autoName ? nextDeerName(db, { sex, points }) : String(b.name ?? '').trim();
           if (!name) return sendJson(res, 400, { error: 'a buck needs a name' });
           try {
-            return sendJson(res, 201, upsertBuck(db, name, b.notes ?? null));
+            return sendJson(res, 201, upsertBuck(db, name, b.notes ?? null, { sex, points }));
           } catch (err) {
             return sendJson(res, 400, { error: err.message });
           }
@@ -1642,7 +1658,7 @@ export function createServer({ out = OPT.out } = {}) {
       // --- map tiles ----------------------------------------------------
       // Every tile the page draws comes through here, so a copy lands on disk
       // on the way past and the same ground works later with no signal.
-      const tileMatch = url.pathname.match(/^\/tiles\/([a-z-]+)\/(\d+)\/(\d+)\/(\d+)$/);
+      const tileMatch = url.pathname.match(/^\/tiles\/([a-z0-9-]+)\/(\d+)\/(\d+)\/(\d+)$/);
       if (req.method === 'GET' && tileMatch) {
         const [, key, z, x, y] = tileMatch;
         try {
@@ -1722,6 +1738,53 @@ export function createServer({ out = OPT.out } = {}) {
             : hasTerrain ? null
             : 'Thermals are not included: press Terrain on the map to load elevation first.',
         });
+      }
+
+      // What this date is usually like here, and how far ahead to trust a forecast.
+      if (req.method === 'GET' && url.pathname === '/api/almanac') {
+        const plan = await readPlan(out);
+        const date = url.searchParams.get('date') || localDate(Date.now(), plan?.sits?.[0]?.utcOffsetSeconds ?? -21600);
+        try {
+          return sendJson(res, 200, almanac(db, date, { plan: plan?.sits ?? [] }));
+        } catch (err) { return sendJson(res, 400, { error: err.message }); }
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/reports') {
+        const plan = await readPlan(out);
+        const today = localDate(Date.now(), plan?.sits?.[0]?.utcOffsetSeconds);
+        const end = url.searchParams.get('end') || today;
+        try {
+          return sendJson(res, 200, { ...report(db, { range: url.searchParams.get('range') || 'week', end }), end, today });
+        } catch (err) { return sendJson(res, 400, { error: err.message }); }
+      }
+      if (req.method === 'GET' && url.pathname === '/api/alerts') {
+        const alerts = listAlerts(db);
+        return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/alerts/seen') {
+        const b = await readJson(req);
+        return sendJson(res, 200, { seen: markSeen(db, b.id == null ? null : Number(b.id)) });
+      }
+      // September to November only; the rest of the year the answer is null.
+      if (req.method === 'GET' && url.pathname === '/api/pick') {
+        const now = Number(url.searchParams.get('now')) || Date.now();
+        const pick = dailyPick(db, await readPlan(out), { now, rank: rankSits });
+        return sendJson(res, 200, { pick, line: pick && pickLine(pick) });
+      }
+      if (url.pathname === '/api/spots') {
+        if (req.method === 'GET') return sendJson(res, 200, suggestSpots(db));
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'GET or POST' });
+        const b = await readJson(req);
+        if (!['no', 'used'].includes(b.answer)) return sendJson(res, 400, { error: 'answer is no or used' });
+        const now = suggestSpots(db), s = [...now.stands, ...now.cameras].find(x => x.key === b.key);
+        if (!s) return sendJson(res, 404, { error: 'that idea is no longer on the list' });
+        try {
+          let made = null;
+          if (b.answer === 'used' && s.type === 'stand') made = createStand(db, { name: b.name, lat: s.lat, lng: s.lng, facingDeg: s.facing });
+          if (b.answer === 'used' && s.type === 'camera') made = createMarker(db, { kind: 'other', name: b.name || 'Camera spot', lat: s.lat, lng: s.lng });
+          db.prepare('INSERT OR REPLACE INTO spot_answers (key, answer, at) VALUES (?, ?, ?)').run(s.key, b.answer, new Date().toISOString());
+          return sendJson(res, 200, { answer: b.answer, made });
+        } catch (err) { return sendJson(res, 400, { error: err.message }); }
       }
 
       // Any sit still ahead, chosen by you rather than by the clock.
@@ -2149,7 +2212,9 @@ export function createServer({ out = OPT.out } = {}) {
       // drawn, instead of a coordinate it has to infer intent from.
       if (req.method === 'GET' && url.pathname === '/api/my-properties') {
         const stands = allStands(db).filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lng));
-        const cams = allCameras(db).filter(c => Number.isFinite(c.lat) && Number.isFinite(c.lng));
+        // Where each camera was PUT, before whatever its own GPS says.
+        const cams = allCameras(db).map(c => ({ ...c, ...cameraPoint(c) }))
+          .filter(c => Number.isFinite(c.lat) && Number.isFinite(c.lng));
         const pins = [
           ...cams.map(c => ({ id: c.id, kind: 'camera', lat: c.lat, lng: c.lng, property: c.property ?? null })),
           ...stands.map(s => ({ id: s.id, kind: 'stand', lat: s.lat, lng: s.lng, property: s.property ?? null })),

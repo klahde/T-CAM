@@ -175,6 +175,49 @@ export const BASE_SOURCES = {
   },
 };
 
+
+// Wisconsin's own aerials, flown for the state or for USDA's NAIP and served by
+// the DNR. Which years exist was checked against real ground on 2026-12-15: the
+// 1930s layer is on the same server and is blank over west-central Wisconsin,
+// so it is not offered. Slow the first time (one to nine seconds a tile) and on
+// disk after that.
+const WI_AIR = 'https://dnrmaps.wi.gov/arcgis_image/rest/services/DW_Imagery/EN_Image_Basemap_';
+const WI_CREDIT = 'Aerial © <a href="https://dnr.wisconsin.gov/">Wisconsin DNR</a>';
+const wiAir = (key, label, name, note, maxZoom = 19) => [key, {
+  key, label, alt: 'Satellite', maxZoom, kind: 'export', group: 'past', note, credit: WI_CREDIT, bulkAllowed: false,
+  template: WI_AIR + name + (name.endsWith('Tile') ? '/MapServer/export' : '/ImageServer/exportImage')
+    + '?bbox={bbox3857}&bboxSR=3857&imageSR=3857&size=256,256&format=' + (name.endsWith('Tile') ? 'png32' : 'jpgpng') + '&f=image',
+}];
+// Esri's archive of what its satellite layer used to show. The date is when it
+// was PUBLISHED; the picture is usually a year or two older. Only releases that
+// changed the picture here are listed.
+const wayback = (release, year, season) => ['esri' + year, {
+  key: 'esri' + year, label: 'Esri ' + year, alt: 'Satellite', maxZoom: 18, kind: 'zyx', group: 'past',
+  note: 'What Esri was showing at the end of ' + year + season, bulkAllowed: false,
+  credit: 'Imagery © Esri World Imagery Wayback',
+  template: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/' + release + '/{z}/{y}/{x}',
+}];
+
+/** Other pictures of the same ground. Chosen one at a time, like a base map. */
+export const PAST_SOURCES = Object.fromEntries([
+  wiAir('wileafoff', 'Leaf-off, latest', 'Latest_Leaf_Off', 'Flown with the leaves down: trails, edges and deadfalls show through the timber.'),
+  wiAir('wileafon', 'Leaf-on, latest', 'Latest_Leaf_On', 'The newest summer flight.'),
+  ['usgs', { key: 'usgs', label: 'USGS', alt: 'Satellite', maxZoom: 16, kind: 'zyx', group: 'past', bulkAllowed: true,
+    note: 'The federal aerial map. Not sharp close in.', credit: 'Imagery © <a href="https://www.usgs.gov/">USGS</a> The National Map',
+    template: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}' }],
+  wiAir('wi2022', 'WI 2022', '2022_Leaf_On', 'Summer 2022.'),
+  wiAir('wi2020', 'WI 2020', '2020_Leaf_On', 'Summer 2020.'),
+  wiAir('wi2015', 'WI 2015', '2015_Leaf_On', 'Summer 2015.'),
+  wiAir('wi2013', 'WI 2013', '2013_Leaf_On', 'Summer 2013.'),
+  wiAir('wi2010', 'WI 2010, leaf-off', '2010_Leaf_Off', 'Spring 2010, leaves down.'),
+  wiAir('wi2008', 'WI 2008', '2008_Leaf_On', '2008.'),
+  wiAir('wi2005', 'WI 2005', '2005_Leaf_On', 'Summer 2005.'),
+  wiAir('wi1990', 'WI 1990s', '1990s_Leaf_Off_Raster_Tile', 'Black and white, 1990s, leaves down.', 17),
+  wayback(56102, 2023, ': a fall picture.'),
+  wayback(23448, 2018, '.'),
+  wayback(5844, 2014, ': a spring picture.'),
+]);
+
 /**
  * Wisconsin DNR overlays — the regulatory layers, free from the state, and any
  * number can be on at once.
@@ -249,7 +292,7 @@ export const OVERLAY_SOURCES = {
   },
 };
 
-export const ALL_SOURCES = { ...BASE_SOURCES, ...OVERLAY_SOURCES };
+export const ALL_SOURCES = { ...BASE_SOURCES, ...PAST_SOURCES, ...OVERLAY_SOURCES };
 
 // The hybrid base map paints a second, transparent tile of place names over the
 // imagery. It is addressed as its own source so the cache and the proxy do not
@@ -275,7 +318,7 @@ export const sourceByKey = key =>
 export function sourceDescriptors({ proxied }) {
   const strip = src => ({
     key: src.key, label: src.label, alt: src.alt ?? null, maxZoom: src.maxZoom,
-    credit: src.credit, note: src.note ?? null,
+    credit: src.credit, note: src.note ?? null, group: src.group ?? null,
     kind: proxied ? 'xyz' : src.kind,
     template: proxied ? `/tiles/${src.key}/{z}/{x}/{y}` : src.template,
     // How an overlay sits on the imagery. Most are flat translucent pngs;
@@ -284,7 +327,7 @@ export function sourceDescriptors({ proxied }) {
     opacity: src.opacity ?? null,
   });
   return {
-    base: Object.fromEntries(Object.entries(BASE_SOURCES).map(([k, v]) => [k, {
+    base: Object.fromEntries(Object.entries({ ...BASE_SOURCES, ...PAST_SOURCES }).map(([k, v]) => [k, {
       ...strip(v),
       reference: k === 'hybrid'
         ? (proxied ? `/tiles/${REFERENCE_SOURCE.key}/{z}/{x}/{y}` : v.overlayTemplate)

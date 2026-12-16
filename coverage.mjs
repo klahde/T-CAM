@@ -273,6 +273,22 @@ export function compareToManual(derived, manualWinds = []) {
 }
 
 /**
+ * The winds a stand suits when all it has is the way it faces.
+ *
+ * You watch the half circle in front of you, so your scent has to go behind: a
+ * wind is wrong when any of its scent cone lands in that half. The scent has the
+ * same width here as in the lane test, which leaves five or six winds of sixteen. It
+ * is a coarser answer than lanes give, and gives way to them.
+ */
+export const FACING_VIEW_DEG = 180;
+
+export function huntableFromFacing(deg, { halfAngleDeg = CONE_HALF_ANGLE_DEG } = {}) {
+  if (!isNum(deg)) return null;
+  return COMPASS.filter((_, i) =>
+    angleBetween((i * 22.5 + 180) % 360, deg) > FACING_VIEW_DEG / 2 + halfAngleDeg);
+}
+
+/**
  * The winds a stand should be judged on.
  *
  * Lanes first where they exist, because they are derived from something you
@@ -291,6 +307,8 @@ export function windsForStand(stand, { halfAngleDeg = CONE_HALF_ANGLE_DEG } = {}
     };
   }
   if (manual.length) return { winds: manual, source: 'ticked', derived: null, compared: null };
+  const faced = huntableFromFacing(stand?.facing_deg, { halfAngleDeg });
+  if (faced) return { winds: faced, source: 'facing', derived: null, compared: null };
   return { winds: [], source: 'none', derived: null, compared: null };
 }
 
@@ -324,6 +342,8 @@ export function browserSource(globalName = 'COVER') {
     `const laneGeometries = ${laneGeometries.toString()};`,
     `const huntableFromLanes = ${huntableFromLanes.toString()};`,
     `const compareToManual = ${compareToManual.toString()};`,
+    `const FACING_VIEW_DEG = ${FACING_VIEW_DEG};`,
+    `const huntableFromFacing = ${huntableFromFacing.toString()};`,
     // bearing, angleBetween and the spread bounds go across too: the map has to
     // turn a dragged handle into a half-angle, and doing that with its own copy
     // of the trigonometry is how the cone you drag and the cone that decides
@@ -335,7 +355,7 @@ export function browserSource(globalName = 'COVER') {
     // that something is a tangent typed into the page then the width you set
     // and the width you are judged on are two numbers that merely started
     // equal.
-    'return { laneGeometry, laneGeometries, huntableFromLanes, compareToManual,'
+    'return { laneGeometry, laneGeometries, huntableFromLanes, compareToManual, huntableFromFacing, FACING_VIEW_DEG, COMPASS,'
     + ' laneSpread, laneWidthM, spreadForWidthM, laneAtReach, bearing, offsetPoint,'
     + ' angleBetween, LANE_SPREAD_DEG, MIN_LANE_SPREAD_DEG, MAX_LANE_SPREAD_DEG,'
     + ' MIN_LANE_REACH_M };',

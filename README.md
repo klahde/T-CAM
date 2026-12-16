@@ -105,11 +105,35 @@ are never written to disk, never logged, and never stored in this repo.
 | --- | --- |
 | `/` | The map, full screen: every stand wearing tonight's verdict, with the camp report in a drawer |
 | `/tonight` | One screen: which stand, the walk in, when to leave, log the sit |
+| `/plan` | Pick a day: every stand ranked for that morning and evening |
+| `/bucks` | Every deer you have named, bucks and does: where, when, and in what weather |
+| `/reports` | Alerts, then a week, 30 days or a season of what the cameras saw. Prints |
+| `/spots` | Places worth walking for a new stand or camera, after 30 watched days |
+| `/almanac` | Weather for any date since 2016, the moon, and how far ahead the wind forecast has held |
 | `/journal` | The season, and what it is entitled to claim from it |
 | `/review` | Tagging photos — keyboard-driven, built for volume. The camera's own AI guess shows up as a suggestion to agree with (Y), never as a tag you didn't make. It also learns what your cameras' empty frames look like from every "nothing here" you press, and flags likely wind with a measured match — no cloud, no model |
 
 `/tonight` is the one to put on a phone's home screen: it installs as an app
-and keeps working with no signal.
+and keeps working with no signal. That needs a secure address: over plain
+`http` on home Wi-Fi a phone shows every page but allows neither offline use
+nor its GPS. On a phone, a bar along the bottom holds the pages.
+
+### After every sync
+
+`daily.mjs` runs once the photos and the forecast are in. It brings the weather
+history up to date, refreshes property lines monthly, and works out the alerts:
+a camera gone quiet, a low battery, visits to review, a named deer back after a
+week away, spot ideas ready, a sync that failed. From September 1 to November 30
+it also names one stand and one sit a day. Each alert is told once, in the app
+and as a Windows notification, and goes away when its cause does.
+
+### Telling deer apart
+
+In review, press **Buck**, **Doe** or **Fawn** once for each animal. Each gets
+its own row, with points for a buck and a list of deer you know. "New deer"
+names it for you: `8-Point #1`, `Doe #1`. A name does not change when the points
+do, since a buck can grow. Deer tagged before this existed have their own queue,
+linked from the top of the review page.
 
 Hunt more than one piece of land and the map notices: a dropdown appears (top
 bar on a desktop, bottom-centre on a phone) listing each ground it found by
@@ -293,6 +317,13 @@ derived from anything the cameras report.
 **Blank means unknown, not "any wind".** A stand with no winds answers `null`
 rather than `true`, because treating "I haven't said yet" as "yes" would send
 you to sit somewhere the deer will smell you. A test pins that behaviour.
+
+### Which way it faces
+
+Edit a stand and pick a direction, or drag the yellow arrow. The shaded half
+circle is what you watch, 180 degrees of it. With no lanes drawn, the winds that
+suit the stand come from this: those that carry your scent out behind you. Lanes
+are more exact, so when there are any they decide.
 
 ### Shooting lanes, which is where the winds come from
 
@@ -585,22 +616,19 @@ the time. A shape either contains a point or it does not.
 The clustering that decides "these pins are one property" is a 2 km gap —
 the same one the ground switcher uses.
 
-### The stand suggester was removed
+### Suggested spots
 
-It is gone — the module, the endpoint, the button and the built-up filter that
-served it. It answered "where should I hang the next stand", and the answer
-leaned on terrain shapes, a wind history and a scoring table rather than on
-anything the cameras had photographed. Its first real run put three spots on a
-state highway and two in a yard; four filters later it still had to ask you
-which property it was looking at. That is an opinion dressed as a measurement,
-and it is the opposite of what this tool is now for. The reasoning is in
-[design.md §14](docs/design.md).
+`/spots` offers places to walk, never before the cameras have watched for 30
+days. A stand idea has to be on a parcel one of your pins sits on, near a camera
+that is photographing deer in daylight, and clear of roads, buildings, the
+property line, beds and stands you have. Where no camera is near, it is a camera
+idea instead. Each says why, and can be taken or turned down for good.
 
-What survived it, because both are statements of record rather than opinions:
-the property picker above, and `/api/my-properties` underneath it.
+An earlier suggester was removed because it worked from terrain alone and put
+stands on a highway. What is different now is in [design.md §14](docs/design.md).
 
-`/tonight` still ranks when to sit, and the stand ranking still says which
-stand suits a given wind. Neither invents a place to go.
+It asks OpenStreetMap for roads and buildings, and the state for parcels, so
+both receive the approximate area. Owners' names are not kept.
 
 ## Output
 
@@ -1204,6 +1232,14 @@ Either fallback dates its answer ("the ground as saved Tuesday 7:41 pm"),
 because saved ground passed off as live is how you trust a contour that is
 not there.
 
+### Older and other aerial pictures
+
+The map-type button has **Other aerials**: Wisconsin DNR photographs by year,
+leaf-off pictures where they exist, USGS, and Esri's archive of past satellite
+views. Google's pictures are not among them, because their terms do not allow
+tiles in another map without a paid key. **Open this spot in** takes you to the
+same place in Google Maps, Google Earth or Bing.
+
 ## Map layers
 
 The dashboard map has a Google-style type switcher in the bottom-left corner —
@@ -1350,7 +1386,9 @@ is gated on sighting data.
 | Sighting log — deer per camera per hour | **Working** — the review screen, with the camera's own AI guess offered as a suggestion; only what a person confirms counts |
 | Individual buck identification | **Working, by hand** — name a buck in review and every later tag is one click. Assisted matching stays future work; automated re-identification from trail-camera images is not a solved problem |
 | Movement vs. weather, learned from your ground | **The measurement exists** — the statistics board cuts your own rates by wind octant, temperature, barometer and time of day, per camera, against the hours that camera was actually watching. It still needs a season of sightings before most cells mean anything, and it refuses cell by cell rather than guessing |
-| Stand recommendations from observed patterns | Blocked: needs all of the above |
+| Stand and camera spots from observed patterns | **Working**, after 30 watched days |
+| Daily pick in season, alerts, reports | **Working** |
+| Weather since 2016, moon, forecast track record | **Working** |
 
 ### It writes to the dashboard
 

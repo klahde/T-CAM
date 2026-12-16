@@ -38,13 +38,15 @@
  * cached as a side effect).
  */
 
+import { crc32, deflateSync } from 'node:zlib';
+
 /** Bump to invalidate everything a previous version cached. */
 export const CACHE_VERSION = 'trailcam-v1';
 
 export function swSource() {
   return String.raw`
 const VERSION = '${CACHE_VERSION}';
-const SHELL = ['/', '/tonight', '/plan', '/journal', '/review', '/bucks'];
+const SHELL = ['/', '/tonight', '/plan', '/journal', '/review', '/bucks', '/reports', '/spots', '/almanac'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -250,6 +252,19 @@ export function registerSnippet() {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('/sw.js').catch(() => { /* offline still works without it next time */ });
 }
+// New alerts, counted on every way into the Reports page. And the phone's More
+// menu closes when you tap away from it, which a bare <details> does not.
+if (location.protocol.startsWith('http')) {
+  window.addEventListener('click', e => document.querySelectorAll('.tabbar .more[open]')
+    .forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+  fetch('/api/alerts').then(r => (r.ok ? r.json() : null)).then(d => {
+    if (d && d.unseen) document.querySelectorAll('a[href="/reports"], .tabbar summary').forEach(a => {
+      const n = document.createElement('i');
+      n.className = 'count'; n.textContent = d.unseen; n.setAttribute('aria-label', d.unseen + ' new alerts');
+      a.appendChild(n);
+    });
+  }).catch(() => { /* the page is fine without a number on it */ });
+}
 `;
 }
 
@@ -262,7 +277,8 @@ export function manifest() {
     display: 'standalone',
     background_color: '#14160f',
     theme_color: '#375a3f',
-    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
   }, null, 2);
 }
 
@@ -273,6 +289,50 @@ export function iconSvg() {
   <path d="M32 10c9 0 16 7 16 16 0 12-16 28-16 28S16 38 16 26c0-9 7-16 16-16z" fill="#f6f7f5"/>
   <circle cx="32" cy="26" r="7" fill="#375a3f"/>
 </svg>`;
+}
+
+/**
+ * The same mark as a PNG, because an iPhone will not use an SVG for the home
+ * screen. Square to the corners: the phone rounds them itself.
+ */
+const pngs = new Map();
+export function iconPng(size) {
+  if (pngs.has(size)) return pngs.get(size);
+  // Half the teardrop's width at height y, from the curve in iconSvg.
+  const half = y => {
+    if (y <= 26) return Math.sqrt(Math.max(0, 256 - (y - 26) ** 2));
+    if (y >= 54) return 0;
+    let a = 0, b = 1;
+    for (let i = 0; i < 24; i++) {
+      const t = (a + b) / 2, u = 1 - t;
+      if (26 * u ** 3 + 114 * u * u * t + 162 * u * t * t + 54 * t ** 3 < y) a = t; else b = t;
+    }
+    const t = a, u = 1 - t;
+    return 16 * u ** 3 + 48 * u * u * t;
+  };
+  const N = 4, green = [0x37, 0x5a, 0x3f], light = [0xf6, 0xf7, 0xf5];
+  const raw = Buffer.alloc(size * (size * 3 + 1));
+  for (let y = 0; y < size; y++) {
+    const halves = Array.from({ length: N }, (_, i) => { const v = (y + (i + 0.5) / N) * 64 / size; return [v, half(v)]; });
+    for (let x = 0; x < size; x++) {
+      let on = 0;
+      for (const [v, w] of halves) for (let i = 0; i < N; i++) {
+        const h = (x + (i + 0.5) / N) * 64 / size;
+        if (v >= 10 && Math.abs(h - 32) <= w && (h - 32) ** 2 + (v - 26) ** 2 > 49) on++;
+      }
+      for (let c = 0; c < 3; c++) raw[y * (size * 3 + 1) + 1 + x * 3 + c] = Math.round(green[c] + (light[c] - green[c]) * on / (N * N));
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head[8] = 8; head[9] = 2;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  pngs.set(size, png);
+  return png;
 }
 
 /**

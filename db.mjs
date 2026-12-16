@@ -899,6 +899,44 @@ const MIGRATIONS = [
       db.exec('ALTER TABLE camera_days ADD COLUMN source TEXT');
     },
   },
+  {
+    version: 25,
+    name: 'buck or doe on a tag, points on a buck, which way a stand faces, climate, alerts',
+    up: db => {
+      // Null means nobody has said, which is not 'unknown' (looked, cannot tell).
+      db.exec('ALTER TABLE detections ADD COLUMN sex TEXT');
+      db.exec('ALTER TABLE detections ADD COLUMN points INTEGER');
+      // The bucks table holds any deer told apart from the rest. Its name is
+      // older than the does in it.
+      db.exec("ALTER TABLE bucks ADD COLUMN sex TEXT NOT NULL DEFAULT 'buck'");
+      db.exec('ALTER TABLE bucks ADD COLUMN points INTEGER');
+      db.exec("UPDATE detections SET sex = 'buck' WHERE buck_id IS NOT NULL");
+      db.exec('ALTER TABLE stands ADD COLUMN facing_deg REAL');
+      db.exec(`
+        CREATE TABLE history_days (
+          day TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL,
+          hi_f REAL, lo_f REAL, precip_in REAL, snow_in REAL, snow_depth_in REAL,
+          wind_mph REAL, gust_mph REAL, wind_dir REAL, pressure_inhg REAL
+        );
+        CREATE TABLE facts (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE alerts (
+          id INTEGER PRIMARY KEY,
+          key TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL,
+          level TEXT NOT NULL DEFAULT 'info',
+          title TEXT NOT NULL,
+          body TEXT,
+          href TEXT,
+          created_at TEXT NOT NULL,
+          seen_at TEXT,
+          told_at TEXT
+        );
+        CREATE TABLE spot_answers (
+          key TEXT PRIMARY KEY, answer TEXT NOT NULL CHECK (answer IN ('no', 'used')), at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export const STAND_TYPES = ['stand', 'tripod', 'ground-blind', 'box-blind', 'saddle', 'other'];
@@ -1481,11 +1519,13 @@ export function weatherGaps(db, now = new Date()) {
 }
 
 export function addDetection(db, { photoId, species = null, count = 1,
-  buckId = null, source, confirmed = false, notes = null }) {
+  buckId = null, sex = null, points = null, source, confirmed = false, notes = null }) {
+  // A deer you have named already has a sex; the tag must not be able to lack it.
+  const known = buckId ? db.prepare('SELECT sex FROM bucks WHERE id = ?').get(buckId)?.sex : null;
   const info = db.prepare(`
-    INSERT INTO detections (photo_id, species, count, buck_id, source, confirmed, notes, created_at)
-    VALUES (?,?,?,?,?,?,?,?)
-  `).run(photoId, species, count, buckId, source, confirmed ? 1 : 0, notes, nowIso());
+    INSERT INTO detections (photo_id, species, count, buck_id, sex, points, source, confirmed, notes, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
+  `).run(photoId, species, count, buckId, known ?? sex, points, source, confirmed ? 1 : 0, notes, nowIso());
   return db.prepare('SELECT * FROM detections WHERE id = ?').get(info.lastInsertRowid);
 }
 
@@ -1520,10 +1560,33 @@ export function emptyBaseline(db, cameraId) {
   `).all(cameraId).map(r => r.phash);
 }
 
-export function upsertBuck(db, name, notes = null) {
-  db.prepare('INSERT OR IGNORE INTO bucks (name, notes, created_at) VALUES (?, ?, ?)')
-    .run(name, notes, nowIso());
+export function upsertBuck(db, name, notes = null, { sex = 'buck', points = null } = {}) {
+  if (!['buck', 'doe'].includes(sex)) throw new Error('a deer you keep track of is a buck or a doe');
+  checkPoints(points, sex);
+  db.prepare('INSERT OR IGNORE INTO bucks (name, notes, sex, points, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(name, notes, sex, points, nowIso());
   return db.prepare('SELECT * FROM bucks WHERE name = ?').get(name);
+}
+
+/** Antler points: a whole number, and only on something with antlers. */
+export function checkPoints(points, sex) {
+  if (points === null || points === undefined) return;
+  if (!Number.isInteger(points) || points < 1 || points > 40) throw new Error('points is a whole number from 1 to 40');
+  if (sex !== 'buck') throw new Error('only a buck has points');
+}
+
+/**
+ * The next free name for a deer, from what can be seen of it: "8-Point #2".
+ *
+ * Numbered even when there is only one, because the second eight-pointer is a
+ * matter of time, and renaming the first one then would rewrite history.
+ */
+export function nextDeerName(db, { sex = 'buck', points = null } = {}) {
+  const stem = sex === 'doe' ? 'Doe' : points ? `${points}-Point` : 'Buck';
+  const used = new Set(db.prepare('SELECT name FROM bucks').all().map(r => r.name.toLowerCase()));
+  let n = 1;
+  while (used.has(`${stem} #${n}`.toLowerCase())) n++;
+  return `${stem} #${n}`;
 }
 
 export function upsertWeatherHour(db, locationId, hour, w, {
@@ -1677,7 +1740,7 @@ export function normalizeLanes(lanes) {
 }
 
 export function createStand(db, { name, type = 'stand', lat, lng,
-  propertyId = null, goodWinds = null, notes = null, lanes = null }) {
+  propertyId = null, goodWinds = null, notes = null, lanes = null, facingDeg = null }) {
   if (!name || !String(name).trim()) throw new Error('a stand needs a name');
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     throw new Error('a stand needs coordinates');
@@ -1691,11 +1754,18 @@ export function createStand(db, { name, type = 'stand', lat, lng,
   const now = nowIso();
   const info = db.prepare(`
     INSERT INTO stands
-      (property_id, name, type, lat, lng, good_winds, notes, lanes, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?)
+      (property_id, name, type, lat, lng, good_winds, notes, lanes, facing_deg, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)
   `).run(propertyId, String(name).trim(), type, lat, lng,
-    normalizeWinds(goodWinds), notes, normalizeLanes(lanes), now, now);
+    normalizeWinds(goodWinds), notes, normalizeLanes(lanes), normalizeFacing(facingDeg), now, now);
   return standFromRow(db.prepare('SELECT * FROM stands WHERE id = ?').get(info.lastInsertRowid));
+}
+
+/** A compass bearing from 0 to under 360, or null for "nobody has said". */
+export function normalizeFacing(deg) {
+  if (deg === null || deg === undefined) return null;
+  if (typeof deg !== 'number' || !Number.isFinite(deg)) throw new Error('a stand faces a compass bearing in degrees');
+  return Math.round((((deg % 360) + 360) % 360) * 10) / 10 % 360;
 }
 
 /** Patch only the fields supplied, so a rename cannot silently clear the winds. */
@@ -1712,6 +1782,7 @@ export function updateStand(db, id, patch = {}) {
     good_winds: patch.goodWinds !== undefined ? normalizeWinds(patch.goodWinds) : existing.good_winds,
     notes: patch.notes !== undefined ? patch.notes : existing.notes,
     lanes: patch.lanes !== undefined ? normalizeLanes(patch.lanes) : existing.lanes,
+    facing_deg: patch.facingDeg !== undefined ? normalizeFacing(patch.facingDeg) : existing.facing_deg,
   };
   if (!next.name) throw new Error('a stand needs a name');
   if (!STAND_TYPES.includes(next.type)) {
@@ -1723,10 +1794,10 @@ export function updateStand(db, id, patch = {}) {
 
   db.prepare(`
     UPDATE stands SET name = ?, type = ?, lat = ?, lng = ?, property_id = ?,
-                      good_winds = ?, notes = ?, lanes = ?, updated_at = ?
+                      good_winds = ?, notes = ?, lanes = ?, facing_deg = ?, updated_at = ?
     WHERE id = ?
   `).run(next.name, next.type, next.lat, next.lng, next.property_id,
-    next.good_winds, next.notes, next.lanes, nowIso(), id);
+    next.good_winds, next.notes, next.lanes, next.facing_deg, nowIso(), id);
   return standFromRow(db.prepare('SELECT * FROM stands WHERE id = ?').get(id));
 }
 
@@ -2084,9 +2155,11 @@ export function visitById(db, id) {
  * `unreviewed` is the working mode: it is the queue of what you have not looked
  * at yet, which is the whole point of the screen.
  */
-export function allVisits(db, { unreviewed = false, limit = 200, cameraId = null } = {}) {
+export function allVisits(db, { unreviewed = false, unsorted = false, limit = 200, cameraId = null } = {}) {
   const where = [];
   const args = [];
+  if (unsorted) where.push(`EXISTS (SELECT 1 FROM detections d JOIN photos p ON p.id = d.photo_id
+    WHERE p.visit_id = v.id AND d.species = 'deer' AND d.confirmed = 1 AND d.sex IS NULL)`);
   if (unreviewed) where.push('v.reviewed_at IS NULL');
   if (cameraId) { where.push('v.camera_id = ?'); args.push(cameraId); }
   const rows = db.prepare(`
@@ -2197,7 +2270,8 @@ export const detectionsForPhoto = (db, photoId) => db.prepare(`
  * stores the vendor's word verbatim ('buck' is not a species here), and
  * rewriting it at ingest would erase what the camera actually said.
  */
-export function checkDetection({ species = null, count = 1, buckId = null } = {}) {
+export function checkDetection({ species = null, count = 1, buckId = null, sex = null, points = null } = {}) {
+
   if (!(count >= 1)) throw new Error('a detection counts at least one animal');
   if (species !== null && !SPECIES.includes(species)) {
     throw new Error(`unknown species "${species}" — one of ${SPECIES.join(', ')}`);
@@ -2207,6 +2281,9 @@ export function checkDetection({ species = null, count = 1, buckId = null } = {}
   if (buckId && species && species !== 'deer') {
     throw new Error('a detection assigned to a named buck must be a deer');
   }
+  if (sex !== null && !DEER_CLASS.includes(sex)) throw new Error(`a deer is one of ${DEER_CLASS.join(', ')}`);
+  if (sex !== null && species !== 'deer') throw new Error('only a deer is tagged buck, doe or fawn');
+  checkPoints(points, sex);
 }
 
 export function updateDetection(db, id, patch = {}) {
@@ -2216,25 +2293,46 @@ export function updateDetection(db, id, patch = {}) {
     species: patch.species !== undefined ? patch.species : row.species,
     count: patch.count !== undefined ? Number(patch.count) : row.count,
     buckId: patch.buckId !== undefined ? patch.buckId : row.buck_id,
+    sex: patch.sex !== undefined ? patch.sex : row.sex,
+    points: patch.points !== undefined ? patch.points : row.points,
     confirmed: patch.confirmed !== undefined ? (patch.confirmed ? 1 : 0) : row.confirmed,
     notes: patch.notes !== undefined ? patch.notes : row.notes,
   };
+  if (patch.buckId) {
+    const deer = db.prepare('SELECT sex FROM bucks WHERE id = ?').get(patch.buckId);
+    if (!deer) throw new Error('no such deer');
+    next.sex = deer.sex;
+    if (next.sex !== 'buck') next.points = null;
+  } else if (patch.sex !== undefined && patch.sex !== row.sex) {
+    // Changed your mind about what it is: a name and antlers given to a buck
+    // do not carry over to a doe.
+    if (patch.buckId === undefined) next.buckId = null;
+    if (next.sex !== 'buck' && patch.points === undefined) next.points = null;
+  }
   checkDetection(next);
   db.prepare(`
-    UPDATE detections SET species = ?, count = ?, buck_id = ?, confirmed = ?, notes = ?
+    UPDATE detections SET species = ?, count = ?, buck_id = ?, sex = ?, points = ?, confirmed = ?, notes = ?
     WHERE id = ?
-  `).run(next.species, next.count, next.buckId, next.confirmed, next.notes, id);
+  `).run(next.species, next.count, next.buckId, next.sex, next.points, next.confirmed, next.notes, id);
   return db.prepare('SELECT * FROM detections WHERE id = ?').get(id);
 }
 
 export const deleteDetection = (db, id) =>
   db.prepare('DELETE FROM detections WHERE id = ?').run(id).changes > 0;
 
-export const allBucks = db => db.prepare(`
+/** Every deer told apart from the rest, bucks and does. */
+export const allDeer = db => db.prepare(`
   SELECT b.*, COUNT(d.id) AS sightings
   FROM bucks b LEFT JOIN detections d ON d.buck_id = b.id
   GROUP BY b.id ORDER BY b.name
 `).all();
+
+/** The bucks among them, for everything that speaks of bucks. */
+export const allBucks = db => allDeer(db).filter(b => b.sex === 'buck');
+
+/** Deer you confirmed before a tag could say buck or doe, by visit. */
+export const unsortedDeer = db => db.prepare(`
+  SELECT COUNT(*) n FROM detections WHERE species = 'deer' AND confirmed = 1 AND sex IS NULL`).get().n;
 
 /**
  * Bucks to offer for a visit, with a small, explainable prior from the user's
@@ -2243,7 +2341,7 @@ export const allBucks = db => db.prepare(`
  */
 export function rankedBucksForVisit(db, { cameraId, startedAt, days = 30,
   timeWindowHours = 2 } = {}) {
-  const bucks = allBucks(db);
+  const bucks = allDeer(db);
   if (!cameraId || !startedAt) return bucks.map(b => ({
     ...b, recentVisits: 0, timeVisits: 0,
   }));

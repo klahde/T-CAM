@@ -146,14 +146,14 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
     const cover = windsForStand(stand);
     const huntable = cover.source === 'none' || windFrom === null
       ? null : cover.winds.includes(windFrom);
-    const by = cover.source === 'lanes' ? 'its shooting lanes' : 'the winds you recorded';
+    const by = { lanes: 'its shooting lanes', facing: 'the way it faces' }[cover.source] ?? 'the winds you recorded';
     if (windDir === null) {
       parts.push({ points: 0, why: 'no wind forecast for this window' });
     } else if (huntable === null) {
       parts.push({
         points: 0,
-        why: 'no shooting lanes or good winds recorded for this stand — mark the '
-          + 'lanes on the map and it can be ranked',
+        why: 'no shooting lanes or good winds recorded for this stand — say '
+          + 'which way it faces on the map and it can be ranked',
       });
     } else if (huntable) {
       add(30, `wind is ${windFrom}, which ${by} allow`, cover.source === 'lanes' ? 'Y' : 'C');
@@ -369,6 +369,9 @@ export function standConfidence(row, ranked = [], evidence = null) {
   if (row.windSource === 'lanes') {
     score += 2;
     factors.push('winds derived from the lanes you traced, not boxes ticked from memory');
+  } else if (row.windSource === 'facing') {
+    score += 1;
+    factors.push('winds from the way it faces, taking the whole half circle as yours to watch — trace the shooting lanes and this gets firmer');
   } else {
     score += 1;
     factors.push('winds from the boxes you ticked — trace the shooting lanes and this gets firmer');

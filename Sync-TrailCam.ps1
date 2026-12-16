@@ -82,19 +82,53 @@ function Invoke-Node($arguments) {
     return @{ ok = ($code -eq 0); text = ($out -join "`n") }
 }
 
+# A Windows notification, under PowerShell's own name because TrailCam is not an
+# installed program. Nice to have, so nothing here can fail the sync.
+function Show-Toast($title, $body) {
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+        $text = $xml.GetElementsByTagName('text')
+        [void]$text.Item(0).AppendChild($xml.CreateTextNode($title))
+        [void]$text.Item(1).AppendChild($xml.CreateTextNode($body))
+        $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    } catch { Note "  (no Windows notification: $($_.Exception.Message))" }
+}
+
+# Weather history, property lines, the day's pick and the alerts. New alerts come
+# back as lines; three at most are shown, and the rest wait in the app.
+function Update-Alerts($arguments) {
+    $daily = Invoke-Node "daily.mjs $arguments"
+    $new = @($daily.text -split "`n" | Where-Object { $_ -match '^ALERT (.+?) \| (.*)$' })
+    foreach ($line in ($new | Select-Object -First 3)) {
+        if ($line -match '^ALERT (.+?) \| (.*)$') { Show-Toast "TrailCam: $($Matches[1])" $Matches[2].Trim() }
+    }
+    if ($new.Count -gt 3) { Show-Toast 'TrailCam' "$($new.Count - 3) more alerts are on the Reports page." }
+}
+
 for ($try = 1; $try -le 3; $try++) {
     Note "Sync started (attempt $try)"
     $sync = Invoke-Node 'spypoint-sync.mjs --quiet'
     if ($sync.ok) { break }
     # A refused password is not a bad connection. Trying it again and again is
     # how an account gets locked.
-    if ($sync.text -match '(?i)rejected|HTTP 40[13]') { Note 'FAILED: SpyPoint refused the login.'; exit 1 }
+    if ($sync.text -match '(?i)rejected|HTTP 40[13]') {
+        Note 'FAILED: SpyPoint refused the login.'
+        Update-Alerts '--failed "SpyPoint refused the login. Start TrailCam and save it again."'
+        exit 1
+    }
     if ($try -lt 3) { Start-Sleep -Seconds 600 }
 }
-if (-not $sync.ok) { Note 'FAILED after 3 attempts.'; exit 1 }
+if (-not $sync.ok) {
+    Note 'FAILED after 3 attempts.'
+    Update-Alerts '--failed "SpyPoint could not be reached after three tries. The next sync picks up what was missed."'
+    exit 1
+}
 
 # The plan is a nicety: a weather service having a bad day must not mark the
 # whole sync as failed.
 $plan = Invoke-Node 'hunt-planner.mjs --days 14 --quiet'
+Update-Alerts ''
 Note $(if ($plan.ok) { 'Done.' } else { 'Done, without a new hunt plan.' })
 exit 0

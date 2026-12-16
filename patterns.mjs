@@ -262,7 +262,7 @@ export function bandFromSun(ms, sun) {
  * one of those words exactly; `namedOnly` to any buck you have named.
  */
 export function sightings(db, { source, species = 'deer', buckId = null,
-  vendorWord = null, namedOnly = false } = {}) {
+  vendorWord = null, namedOnly = false, sex = null } = {}) {
   const src = SOURCES.find(s => s.key === source);
   if (!src) throw new Error('unknown source: ' + source);
   const words = vendorWord ? [vendorWord] : species === null ? null
@@ -275,9 +275,10 @@ export function sightings(db, { source, species = 'deer', buckId = null,
       ${words ? `AND d.species IN (${words.map(() => '?').join(',')})` : ''}
       ${namedOnly ? 'AND d.buck_id IS NOT NULL' : ''}
       AND (? IS NULL OR d.buck_id = ?)
+      AND (? IS NULL OR d.sex = ?)
       AND ph.taken_at IS NOT NULL
     GROUP BY ph.camera_id, COALESCE('visit:' || ph.visit_id, ph.id)
-  `).all(...(words ?? []), buckId, buckId)
+  `).all(...(words ?? []), buckId, buckId, sex, sex)
     .map(r => ({ cameraId: r.cameraId, buckId: r.buckId, ms: Date.parse(r.takenAt) }))
     .filter(r => Number.isFinite(r.ms));
 }

@@ -9,6 +9,7 @@
  * The day lives in the address (#2026-11-07-PM), so Back works.
  */
 
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
 import { registerSnippet } from './offline.mjs';
 
 const BROWSER = String.raw`
@@ -105,12 +106,12 @@ function answer(data, cached) {
     const turn = top.reasons.find(r => r.points < 0 && r.why.indexOf('the wind is wrong') === 0);
     if (turn) c.appendChild(el('p', 'warn', 'Watch the clock: ' + turn.why + '.'));
     if (d.unjudged.length) c.appendChild(el('p', 'note', and(d.unjudged) + (d.unjudged.length === 1 ? ' is' : ' are')
-      + ' not in the running: no shooting lanes drawn, so nothing says which winds suit ' + (d.unjudged.length === 1 ? 'it.' : 'them.')));
+      + ' not in the running: it has no facing arrow or shooting lanes, so nothing says which winds suit ' + (d.unjudged.length === 1 ? 'it.' : 'them.')));
   } else if (d.kind === 'none-suit') {
     say('No stand suits this wind', 'A ' + s.windFrom + ' wind puts your scent where the deer are at every one. Another day, or another half of this one, may do better.');
   } else if (d.kind === 'unknown') {
     say('No stand to name yet', 'Wind decides it, and ' + and(d.unjudged) + (d.unjudged.length === 1 ? ' has' : ' have')
-      + ' no shooting lanes drawn. On the map, click a stand, then Edit stand, then Trace a lane for each way you can shoot. What is already known is below.');
+      + ' no facing arrow or shooting lanes. On the map, click a stand, then Edit stand, then pick which way it faces. What is already known is below.');
   } else say('No stands yet', 'Drop a pin on the map to add one.');
 
   const g = el('div', 'grid');
@@ -232,8 +233,7 @@ export function planHtml() {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="/manifest.webmanifest">
+${headMeta}
 <title>Plan a day — TrailCam</title>
 <style>
   :root { --bg: #f6f7f5; --panel: #fff; --ink: #1a1c19; --muted: #5d6159; --line: #dcdfd8;
@@ -285,12 +285,12 @@ export function planHtml() {
   .reasons li { display: flex; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
   .pts { flex: 0 0 2.2em; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-</style>
+${shellStyles}</style>
 </head>
 <body>
 <header>
   <b>Plan a day</b>
-  <nav><a href="/">Map</a><a href="/tonight">Tonight</a><a href="/journal">Journal</a><a href="/bucks">Bucks</a></nav>
+  ${navHtml('/plan')}
 </header>
 <div id="days"></div>
 <main id="main"><p class="note">Weighing your stands…</p></main>

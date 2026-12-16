@@ -125,7 +125,7 @@ test('a filter that makes no sense is refused, not ignored', async t => {
   const get = q => fetch(`http://127.0.0.1:${server.address().port}/api/activity?${q}`);
   assert.equal((await get('')).status, 200);
   assert.equal((await get('hours=4-7&cond=light:dawn&cond=moon:full&cond=weekday:weekend&range=season')).status, 200);
-  for (const bad of ['hours=7', 'hours=0-99', 'hours=x-y', 'cond=wind:UP', 'cond=moon:blue', 'cond=wind', 'cond=wind:N&cond=wind:S', 'range=soon', 'who=999', 'who=vendor-buck',
+  for (const bad of ['hours=7', 'hours=0-99', 'hours=x-y', 'cond=wind:UP', 'cond=moon:blue', 'cond=wind', 'range=soon', 'who=999', 'who=vendor-buck',
     'source=both', 'source=camera&who=named', 'range=custom&from=2025-13-01', 'range=custom&from=2025-11-02&to=2025-11-01']) {
     assert.equal((await get(bad)).status, 400, bad);
   }
@@ -173,4 +173,18 @@ test('the weekday is the camera\'s, and the choices split the week', () => {
     assert.equal(hours.reduce((a, b) => a + b), 240, axis + ' loses no hour and counts none twice');
   }
   assert.equal(new Set(CONDITIONS.map(c => c.key)).size, CONDITIONS.length);
+});
+
+test('two winds mean either one, while every other condition still has to hold', () => {
+  const { db, shoot, ask } = seeded();
+  const at = db.prepare('SELECT weather_location_id w FROM cameras').get().w;
+  for (const [day, dir] of [['05', 315], ['06', 180], ['07', 90]]) {
+    for (let h = 0; h < 24; h++) upsertWeatherHour(db, at, `2025-11-${day}T${String(h).padStart(2, '0')}:00:00Z`, { tempF: 30, windDir: dir });
+    shoot(`2025-11-${day}T18:00:00Z`);
+  }
+  const visits = conditions => ask({ conditions }).visits;
+  assert.equal(visits(['wind:NW']), 1);
+  assert.equal(visits(['wind:NW', 'wind:S']), 2);
+  assert.equal(visits(['wind:NW', 'wind:S', 'light:night']), 0);
+  assert.equal(ask({ conditions: ['wind:NW', 'wind:S'] }).hours, 48, 'and the hours are those of both winds');
 });

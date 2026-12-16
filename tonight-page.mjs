@@ -31,6 +31,7 @@
  * generated script to catch it; keep escapes out of here anyway.
  */
 
+import { headMeta, navHtml, shellStyles } from './page-shell.mjs';
 import { queueSource, trackerSource, registerSnippet } from './offline.mjs';
 
 const esc = s => String(s ?? '')
@@ -891,8 +892,7 @@ export function tonightHtml({ title = 'Tonight' } = {}) {
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="manifest" href="/manifest.webmanifest">
+${headMeta}
 <meta name="theme-color" content="#375a3f">
 <title>${esc(title)} — TrailCam</title>
 <style>
@@ -1001,18 +1001,17 @@ export function tonightHtml({ title = 'Tonight' } = {}) {
   .note { color: var(--muted); font-size: 14px; }
   .bad-note { color: var(--bad); }
   .loading { color: var(--muted); padding: 30px 0; text-align: center; }
-</style>
+  .daypick { display: block; max-width: 684px; margin: 16px auto 0; padding: 12px 16px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); color: var(--ink); text-decoration: none; }
+  .daypick[hidden] { display: none; }
+  .daypick b { display: block; font-size: 18px; } .daypick span { color: var(--muted); font-size: 14px; }
+  @media (max-width: 720px) { .daypick { margin: 14px 18px 0; } }
+${shellStyles}</style>
 
 <header>
   <h1>Tonight</h1>
-  <nav>
-    <a href="/">Map</a>
-    <a href="/plan">Plan a day</a>
-    <a href="/review">Review</a>
-    <a href="/journal">Journal</a>
-    <a href="/bucks">Bucks</a>
-  </nav>
+  ${navHtml('/tonight')}
 </header>
+<a id="dayPick" class="daypick" hidden></a>
 
 <main id="main"><div class="loading">Working out where to sit…</div></main>
 
@@ -1020,6 +1019,12 @@ export function tonightHtml({ title = 'Tonight' } = {}) {
 ${queueSource('SITQ')}
 ${trackerSource('TRACKER')}
 ${registerSnippet()}
+fetch('/api/pick').then(r => (r.ok ? r.json() : null)).then(d => {
+  if (!d || !d.pick) return;
+  const a = document.getElementById('dayPick'), b = document.createElement('b'), s = document.createElement('span');
+  b.textContent = d.line.title; s.textContent = d.line.body;
+  a.append(b, s); a.href = '/plan#' + d.pick.date + '-' + d.pick.window; a.hidden = false;
+}).catch(() => {});
 ${BROWSER}
 </script>
 </html>`;
