@@ -779,7 +779,11 @@ export function createServer({ out = OPT.out } = {}) {
   let checked = null, cardJob = { running: false };
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
+    let url;
+    try { url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`); }
+    catch { return sendJson(res, 400, { error: 'that address does not make sense' }); }
+    const refused = whyRefused(req, url);
+    if (refused) return sendJson(res, 403, { error: refused });
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
         const s = await buildState(db, out);
@@ -831,6 +835,7 @@ export function createServer({ out = OPT.out } = {}) {
         // computer, under its own name, and never a form on another website.
         const here = /^(::1|(::ffff:)?127\.0\.0\.1)$/.test(req.socket.remoteAddress ?? '')
           && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname)
+          && !FORWARDED.some(h => req.headers[h] !== undefined)
           && (req.method === 'GET' || /^application\/json\b/.test(req.headers['content-type'] ?? ''));
         if (!here) return sendJson(res, 403, { error: 'a card can be loaded only on the computer TrailCam runs on' });
 
@@ -2312,6 +2317,31 @@ export function createServer({ out = OPT.out } = {}) {
   return server;
 }
 
+/** Set by anything that passes a request on, so it did not start on this computer. */
+const FORWARDED = ['x-forwarded-for', 'forwarded', 'tailscale-user-login'];
+const LOCAL_NAME = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+
+/**
+ * Why a request is turned away before anything looks at it, or null.
+ *
+ * A server only this computer can reach is still reachable by every web page
+ * this computer opens. So it answers to its own names and to a private Tailscale
+ * name, which stops another site pointing its own name here, and a change has to
+ * come from one of our own pages.
+ */
+export function whyRefused(req, url) {
+  const loopback = /^(::1|(::ffff:)?127\.)/.test(req.socket.localAddress ?? '');
+  if (loopback && !LOCAL_NAME.test(url.hostname) && !url.hostname.endsWith('.ts.net')) {
+    return 'TrailCam does not answer to that name';
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== undefined) {
+    let from = null;
+    try { from = new URL(req.headers.origin).host; } catch { /* "null", or nonsense */ }
+    if (from !== (req.headers.host ?? '').toLowerCase()) return 'changes are taken only from TrailCam itself';
+  }
+  return null;
+}
+
 async function main() {
   if (!fs.existsSync(path.join(OPT.out, 'trailcam.db'))) {
     console.error(`\nNo database at ${path.join(OPT.out, 'trailcam.db')}.`);
@@ -2321,7 +2351,21 @@ async function main() {
   }
 
   const server = createServer();
-  await new Promise(r => server.listen(OPT.port, OPT.host, r));
+  const up = await new Promise((yes, no) => {
+    server.once('error', err => (err.code === 'EADDRINUSE' ? yes(false) : no(err)));
+    server.listen(OPT.port, OPT.host, () => yes(true));
+  });
+  if (!up) {
+    // Most often TrailCam itself, started at sign-in by Phone-Access.ps1.
+    const ours = await fetch(`http://127.0.0.1:${OPT.port}/api/health`, { signal: AbortSignal.timeout(3000) })
+      .then(r => r.json()).then(h => !!h.build, () => false);
+    server.emit('close');
+    if (!ours) throw new Error(`something else is using port ${OPT.port}; try --port 8788`);
+    console.log(`\n  TrailCam is already running at http://127.0.0.1:${OPT.port}\n`);
+    if (OPT.open) await openBrowser();
+    process.exitCode = OPT.open ? 0 : 1;
+    return;
+  }
   const shown = OPT.host === '0.0.0.0' ? localAddress() : OPT.host;
 
   console.log(`\n  TrailCam is running — ${stampLine(BUILD)}.\n`);
@@ -2329,15 +2373,17 @@ async function main() {
   if (OPT.host === '0.0.0.0') {
     console.log(`    On your phone:     http://${shown}:${OPT.port}   (same Wi-Fi)`);
   } else {
-    console.log(`    For your phone:    restart with  --host 0.0.0.0`);
+    console.log(`    For your phone:    run  .\\Phone-Access.ps1`);
   }
   console.log(`\n  Leave this window open. Ctrl+C to stop.\n`);
 
-  if (OPT.open) {
-    const cmd = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-    const { spawn } = await import('node:child_process');
-    spawn(cmd, [`http://127.0.0.1:${OPT.port}`], { shell: true, stdio: 'ignore', detached: true }).unref();
-  }
+  if (OPT.open) await openBrowser();
+}
+
+async function openBrowser() {
+  const cmd = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const { spawn } = await import('node:child_process');
+  spawn(cmd, [`http://127.0.0.1:${OPT.port}`], { shell: true, stdio: 'ignore', detached: true }).unref();
 }
 
 /** Best-effort LAN address, so the phone instruction shows something usable. */

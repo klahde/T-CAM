@@ -244,6 +244,24 @@ Node's built-in `http` module, so still no dependencies. It binds to
 explicitly pass `--host 0.0.0.0`, which is a deliberate choice because it
 exposes your camera locations to anything else on that network.
 
+### From your phone, anywhere
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Phone-Access.ps1
+```
+
+With [Tailscale](https://tailscale.com/download) installed and signed in on this
+computer and on the phone, that prints a private `https` address. Only devices on
+your Tailscale account can open it. The secure address is also what lets a phone
+keep pages offline and use its GPS. TrailCam still listens on 127.0.0.1 only, and
+from then on starts by itself when you sign in to Windows. `-Remove` undoes both.
+The computer has to be on and awake. Its name, not its address or anything in
+TrailCam, goes on a public list of certificates, as with any `https` site.
+
+The server answers only to this computer's own names and to a `.ts.net` one, and
+takes changes only from its own pages. SD cards can be loaded only at the
+computer, never through the phone address.
+
 The browser talks to a small JSON API rather than a page with data baked in:
 
 | Endpoint | Returns |
