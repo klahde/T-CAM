@@ -616,6 +616,11 @@ export const mapStyles = `
      both worlds; only their positioning pipeline differs. Labels fade with
      nothing behind them, so they stay readable over bright ground. */
   #pins3d .stand, #pins3d .pin { pointer-events: auto; }
+  /* A fingertip covers far more than a pin does, so on a touch screen the pin
+     answers to a wider circle than it draws. */
+  @media (pointer: coarse) {
+    .stand::after, .pin::after { content: ''; position: absolute; inset: -13px; border-radius: 50%; }
+  }
   .hud3d { position: absolute; left: 10px; top: 52px; z-index: 8; width: 220px;
            display: flex; flex-direction: column; gap: 8px;
            background: var(--panel); border: 1px solid var(--line);
