@@ -116,6 +116,7 @@ import {
 } from './terrain.mjs';
 import { isOn, setOn, tagVisits, record } from './auto-tag.mjs';
 import { missing } from './get-recognition.mjs';
+import { syncer, runTask } from './sync-now.mjs';
 import { buildStamp, isStale, stampLine } from './build-stamp.mjs';
 
 const argv = process.argv.slice(2);
@@ -775,6 +776,8 @@ function propertyLabel(g, home) {
   return bits.length ? bits.join(', ') : describeGround(g);
 }
 
+/** Set when the app itself starts, so a test can never reach the real cameras. */
+let askCameras = null;
 /** Look at and tag new photos in the background. Does nothing until the app itself is running. */
 let sortLater = () => {};
 
@@ -785,6 +788,7 @@ export function createServer({ out = OPT.out } = {}) {
   } catch (err) {
     throw new Error(`could not open the database at ${out}: ${err.message}`);
   }
+  const sync = syncer({ out, run: askCameras });
 
   // Radar's two caches live with the SERVER, not with the process: a test
   // that spins up two of these gets two empty loops rather than one holding
@@ -1381,6 +1385,10 @@ export function createServer({ out = OPT.out } = {}) {
         try { return sendJson(res, 200, star(db, decodeURIComponent(starMatch[1]), b.on !== false)); } catch (err) {
           return sendJson(res, 404, { error: err.message });
         }
+      }
+      if (url.pathname === '/api/sync') {
+        if (req.method === 'POST') return sendJson(res, 200, { ...sync.state(db), started: await sync.start(db) });
+        return sendJson(res, 200, sync.state(db));
       }
       if (url.pathname === '/api/auto') {
         if (req.method === 'POST') { const b = await readJson(req); setOn(db, b.on === true); if (b.on === true) { tagVisits(db); sortLater(out); } }
@@ -2455,6 +2463,7 @@ async function main() {
     return;
   }
 
+  if (process.platform === 'win32') askCameras = runTask;
   const server = createServer();
   const up = await new Promise((yes, no) => {
     server.once('error', err => (err.code === 'EADDRINUSE' ? yes(false) : no(err)));

@@ -2,6 +2,7 @@
  * daily.mjs — what happens after each sync, once the photos and forecast are in.
  *
  *   node daily.mjs                    photo tags, weather history, property lines, backup, alerts
+ *   node daily.mjs --quick            photo tags and alerts only
  *   node daily.mjs --failed "why"     the sync did not finish; say so in the app
  *
  * Each part stands alone: a weather archive having a bad day must not cost you
@@ -23,6 +24,7 @@ import { updateVisitHeadings } from './travel.mjs';
 import { rankSits, terrainFor } from './serve.mjs';
 
 const out = process.env.TRAILCAM_OUT || 'spypoint-data';
+const quick = process.argv[2] === '--quick';
 const failed = process.argv[2] === '--failed' ? process.argv[3] || 'No reason was given.' : null;
 const db = openDb(out);
 const step = async (name, run) => {
@@ -36,7 +38,7 @@ try {
     updateVisitHeadings(db);
     return `${r.looked} looked at${r.failed ? `, ${r.failed} could not be read` : ''}${r.off ? '; automatic tags are off' : `, ${r.changed} visit(s) tagged`}${r.ready ? '' : '; the recognition files are missing, run node get-recognition.mjs'}`;
   });
-  if (!failed) {
+  if (!failed && !quick) {
     await step('Weather history', async () => { const r = await updateHistory(db); return r.note ?? `${r.days} day(s) updated`; });
     await step('Forecast check', async () => { await updateTrust(db); });
     await step('Property lines', async () => {
@@ -46,7 +48,7 @@ try {
     await step('Deer food', () => refreshFood(db));
   }
   // Also after a failed sync: the day's tagging is worth keeping either way.
-  await step('Backup', async () => {
+  if (!quick) await step('Backup', async () => {
     const r = await backUp({ out }), places = fact(db, 'backups') ?? {};
     for (const d of r.done) places[d.place] = { at: new Date().toISOString(), photos: d.counts.photos, error: null };
     for (const f of r.failed) places[f.place] = { ...places[f.place], error: f.error };

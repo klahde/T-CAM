@@ -17,7 +17,7 @@ import { HASH_W, HASH_H, dhashHex } from './phash.mjs';
 import { setPhotoPhash } from './db.mjs';
 
 /** Changed when what is stored would come out differently, so every photo is looked at again. */
-export const LOOK = 'mdv6-c/siglip2-b16-int8/1';
+export const LOOK = 'mdv6-c/siglip2-b16-int8/2';
 /** Surer than this and it is an animal worth reading. */
 export const SURE = 0.4;
 
@@ -51,6 +51,13 @@ const overlap = (a, b) => {
 /** One box for each animal, surest first. */
 export const distinct = list => [...list].sort((a, b) => b.sure - a.sure).filter((x, i, all) => !all.slice(0, i).some(y => y.kind === x.kind && overlap(x.box, y.box) > 0.5));
 
+/**
+ * Boxes cut to the picture, without those that are mostly outside it. On every
+ * photo the finder takes the gray bar under the picture for a vehicle.
+ */
+export const inside = (list, { w, h }) => list.map(a => ({ ...a, was: a.box, box: [Math.max(0, a.box[0]), Math.max(0, a.box[1]), Math.min(w, a.box[2]), Math.min(h, a.box[3])] }))
+  .filter(({ box: [a, b, c, d], was: [p, q, r, s] }) => c > a && d > b && (c - a) * (d - b) > 0.5 * (r - p) * (s - q)).map(({ was, ...a }) => a);
+
 /** Open both models. Null when they have not been fetched. */
 export async function openEyes({ home = HOME } = {}) {
   if (missing(home).length) return null;
@@ -61,7 +68,7 @@ export async function openEyes({ home = HOME } = {}) {
   return async img => {
     const s = square(img), got = await finder.run({ images: new ort.Tensor('float32', s.data, [1, 3, 640, 640]) }), d = got.output0.data, all = [];
     for (let i = 0; i + 5 < d.length; i += 6) if (d[i + 4] >= SURE) all.push({ box: s.back(d.subarray(i, i + 4)), sure: d[i + 4], kind: ['animal', 'person', 'vehicle'][d[i + 5]] });
-    const seen = distinct(all);
+    const seen = distinct(inside(all, img));
     for (const a of seen.filter(x => x.kind === 'animal')) {
       const [x0, y0, x1, y1] = a.box, r = Math.max(x1 - x0, y1 - y0) * 0.6, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       const v = (await reader.run({ pixel_values: new ort.Tensor('float32', resize(img, [cx - r, cy - r, cx + r, cy + r], 224, 224, q => q / 127.5 - 1), [1, 3, 224, 224]) })).pooler_output.data;

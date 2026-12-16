@@ -1,14 +1,15 @@
 # Sync-TrailCam.ps1 - the sync on its own, with nobody at the keyboard.
 #
 #   .\Sync-TrailCam.ps1                      sync once, now
-#   .\Sync-TrailCam.ps1 -Install             do that every day at 12:30 and 5:30 PM
-#   .\Sync-TrailCam.ps1 -Install -At 18:00   at another time
+#   .\Sync-TrailCam.ps1 -Install             do that every hour
+#   .\Sync-TrailCam.ps1 -Install -At 18:00   once a day at a set time instead
 #   .\Sync-TrailCam.ps1 -Remove              stop doing it
 #
-# Why twice: the cameras check in around 5 PM, so the later run has that day's
-# news. The earlier one is for a PC that is off in the evening.
+# Why hourly: cameras send photos day and night, and at twice a day a morning's
+# photos were not here until lunch. Opening the app checks too (see sync-now.mjs).
+# The forecast, weather history and backup are redone only every five hours.
 #
-# Why daily: TrailCam learns whether a camera was working only on days it asks.
+# Why every day: TrailCam learns whether a camera was working only on days it asks.
 # A day nobody asked about cannot be filled in later, and every activity rate
 # is divided by the days that are known.
 #
@@ -18,7 +19,7 @@
 #
 # What happened is written to spypoint-data\daily-sync.log.
 
-param([switch]$Install, [switch]$Remove, [string[]]$At = @('12:30', '17:30'))
+param([switch]$Install, [switch]$Remove, [string[]]$At)
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -45,12 +46,14 @@ if ($Install) {
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew `
         -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    $when = if ($At) { @($At | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }) }
+        else { New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 1) }
     Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -Force `
-        -Trigger @($At | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }) `
+        -Trigger $when `
         -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited) `
         -Description 'Fetches new trail camera photos, camera status and weather.' | Out-Null
     $next = (Get-ScheduledTaskInfo -TaskName $taskName).NextRunTime
-    Write-Host "  Daily sync is on. Next run: $next" -ForegroundColor Green
+    Write-Host "  Automatic sync is on. Next run: $next" -ForegroundColor Green
     exit 0
 }
 
@@ -60,11 +63,16 @@ $logPath = 'spypoint-data\daily-sync.log'
 function Note($msg) {
     Add-Content -LiteralPath $logPath -Encoding utf8 -Value ('{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg)
 }
-# About a season of days; older lines go.
 if (Test-Path -LiteralPath $logPath) {
     $old = @(Get-Content -LiteralPath $logPath -Encoding utf8)
     if ($old.Count -gt 2000) { $old | Select-Object -Last 1000 | Set-Content -LiteralPath $logPath -Encoding utf8 }
 }
+
+# A refused password is not tried again every hour, which is how an account gets
+# locked. Saving the login again makes the file newer, and that starts it up.
+$refused = 'spypoint-data\login-refused'
+if ((Test-Path -LiteralPath $refused) -and (Test-Path -LiteralPath '.credentials.xml') -and
+    (Get-Item -LiteralPath $refused).LastWriteTime -gt (Get-Item -LiteralPath '.credentials.xml' -Force).LastWriteTime) { exit 1 }
 
 try {
     $cred = Import-Clixml -LiteralPath (Join-Path $PSScriptRoot '.credentials.xml')
@@ -117,6 +125,7 @@ for ($try = 1; $try -le 3; $try++) {
     # how an account gets locked.
     if ($sync.text -match '(?i)rejected|HTTP 40[13]') {
         Note 'FAILED: SpyPoint refused the login.'
+        Set-Content -LiteralPath $refused -Value (Get-Date) -Encoding utf8
         Update-Alerts '--failed "SpyPoint refused the login. Start TrailCam and save it again."'
         exit 1
     }
@@ -126,6 +135,14 @@ if (-not $sync.ok) {
     Note 'FAILED after 3 attempts.'
     Update-Alerts '--failed "SpyPoint could not be reached after three tries. The next sync picks up what was missed."'
     exit 1
+}
+
+# Photos and alerts every time. The rest changes slowly, and the weather service is free.
+$planFile = 'spypoint-data\plan.json'
+if ((Test-Path -LiteralPath $planFile) -and (Get-Item -LiteralPath $planFile).LastWriteTime -gt (Get-Date).AddHours(-5)) {
+    Update-Alerts '--quick'
+    Note 'Done.'
+    exit 0
 }
 
 # The plan is a nicety: a weather service having a bad day must not mark the

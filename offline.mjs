@@ -272,6 +272,29 @@ export function registerSnippet() {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('/sw.js').catch(() => { /* offline still works without it next time */ });
 }
+// Opening the app checks the cameras, at most every ten minutes. Nothing is said
+// unless there is something new, and the page is not changed under your hands.
+(async () => {
+  if (document.documentElement.classList.contains('visitor') || !location.protocol.startsWith('http')) return;
+  const ask = async method => { const r = await fetch('/api/sync', { method, cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  try {
+    const was = await ask('POST');
+    if (!was.started) return;
+    for (let i = 0, last = was.photos, still = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 6000));
+      const is = await ask('GET'); if (is.at === was.at) continue;
+      // The count has to settle, because photos arrive one at a time.
+      still = is.photos === last ? still + 1 : 0; last = is.photos;
+      if (still < 2) continue;
+      const n = is.photos - was.photos; if (n < 1) return;
+      const a = document.createElement('a'); a.href = location.href; a.setAttribute('role', 'status');
+      a.textContent = n + (n === 1 ? ' new photo came in. Show it' : ' new photos came in. Show them');
+      a.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));z-index:9999;background:#8fbf9a;color:#10240f;font:600 15px/1.3 system-ui,sans-serif;padding:12px 18px;border-radius:999px;text-decoration:none;white-space:nowrap;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+      a.onclick = e => { e.preventDefault(); location.reload(); };
+      document.body.appendChild(a); return;
+    }
+  } catch { /* away from home, or no task to run: the hourly check still comes */ }
+})();
 // New alerts, counted on every way into the Reports page. And the phone's More
 // menu closes when you tap away from it, which a bare <details> does not.
 if (location.protocol.startsWith('http')) {

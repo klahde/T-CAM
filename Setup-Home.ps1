@@ -10,7 +10,7 @@
 #   1. Copies this folder to your user folder, so a USB stick can be removed
 #   2. Node.js, which TrailCam runs on
 #   3. Your SpyPoint login, encrypted to your account on this computer
-#   4. A first sync, then one every day at 12:30 and 5:30 PM
+#   4. A first sync, then one every hour
 #   5. Tailscale, so your own phone can reach it, and only yours
 #   6. Staying awake while plugged in
 

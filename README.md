@@ -40,7 +40,7 @@ and is gitignored. Delete it to be asked again.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Sync-TrailCam.ps1 -Install
 ```
 
-That sets up a Windows scheduled task for 12:30 and 5:30 PM (`-At 18:00` for
+That sets up a Windows scheduled task that runs every hour (`-At 18:00` for
 another time, `-Remove` to stop). It matters more than it sounds: whether a camera was
 working is recorded only on days a sync runs, a missed day cannot be filled in
 later, and every activity rate is divided by those days. A PC that was asleep

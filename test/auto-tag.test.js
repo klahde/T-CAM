@@ -6,13 +6,14 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { openDb, upsertCamera, setCameraPlacement, upsertPhoto, addDetection, groupVisits, allVisits, updateDetection } from '../db.mjs';
 import { decodeJpeg } from '../jpeg.mjs';
-import { resize, square, distinct, keepLook, looksFor, lookAtPhotos } from '../recognize.mjs';
+import { resize, square, distinct, keepLook, looksFor, lookAtPhotos, inside } from '../recognize.mjs';
 import { learn, decide, tagVisits, track, record, setOn, isOn, sortPhotos, ENOUGH } from '../auto-tag.mjs';
 import { likelyPairs, answer, undoAnswer } from '../compare.mjs';
 import { updateAlerts } from '../alerts.mjs';
 import { report } from '../reports.mjs';
 import { untar, unzip, FILES } from '../get-recognition.mjs';
 import { createServer } from '../serve.mjs';
+import { syncer } from '../sync-now.mjs';
 
 // Drawn for this test: red beside blue, white underneath.
 const PICTURE = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAYACgDASIAAhEBAxEB/8QAFwABAQEBAAAAAAAAAAAAAAAAAAUHCf/EABgQAQADAQAAAAAAAAAAAAAAAAAFQ4LB/8QAFwEAAwEAAAAAAAAAAAAAAAAAAAYIB//EABoRAQABBQAAAAAAAAAAAAAAAAACBAY2grP/2gAMAwEAAhEDEQA/AMnAZ4shKnaNcSVado1xJV1YeO02/SSP7+ySq05xAD8z93WASUeAAAAAf//Z', 'base64');
@@ -52,6 +53,7 @@ test('a box found in the fitted square comes back to its place in the photo', ()
   assert.deepEqual(s.back([10, 14, 20, 24]), [10, 0, 20, 10]);
   assert.ok(Math.abs(s.data[0] - 114 / 255) < 1e-6 && Math.abs(s.data[32 * 64 + 5] - 1) < 1e-6, 'gray above, picture in the middle');
   assert.equal(resize({ w: 2, h: 1, data: [0, 0, 0, 255, 255, 255] }, [0, 0, 2, 1], 1, 1)[0], 0.5);
+  assert.deepEqual(inside([{ kind: 'vehicle', box: [0, 359, 640, 500] }, { kind: 'animal', box: [600, 10, 660, 90] }], { w: 640, h: 360 }), [{ kind: 'animal', box: [600, 10, 640, 90] }]);
   assert.equal(distinct([animal(0), animal(1), animal(50)]).length, 2, 'two boxes on one animal are one');
 });
 
@@ -158,4 +160,13 @@ test('downloads are pinned, and a package cannot write outside its folder', () =
   const d = tmp(); untar(tar('package/a/b.txt'), path.join(d, 'in')); assert.equal(fs.readFileSync(path.join(d, 'in/a/b.txt'), 'utf8'), 'hello');
   assert.throws(() => untar(tar('package/../../evil.txt'), path.join(d, 'in')), /outside/); assert.ok(!fs.existsSync(path.join(d, 'evil.txt')));
   assert.throws(() => unzip(Buffer.alloc(40), d), /not a zip/);
+});
+
+test('opening the app checks the cameras, but not twice in ten minutes, and never with a refused login', async () => {
+  const { db, out } = world(); let t = Date.parse('2026-10-20T10:00:00Z'), runs = 0;
+  const s = syncer({ out, run: async () => { runs++; return true; }, now: () => t });
+  assert.equal(await s.start(db), true); assert.equal(await s.start(db), false); t += 11 * 60000; assert.equal(await s.start(db), true);
+  t += 11 * 60000; fs.writeFileSync(path.join(out, 'login-refused'), ''); fs.utimesSync(path.join(out, 'login-refused'), 4e9, 4e9);
+  assert.equal(await s.start(db), false); assert.equal(runs, 2);
+  assert.equal(await syncer({ out: tmp() }).start(db), false, 'nothing to run, nothing started');
 });
