@@ -93,6 +93,7 @@ import { suggestSpots } from './spots.mjs';
 import { dailyPick, pickLine, listAlerts, markSeen } from './alerts.mjs';
 import { findCards, scanCard, whoseCard, planImport, runImport } from './card-import.mjs';
 import { buckList, buckProfile, updateBuck } from './bucks.mjs';
+import { buckLately, bestTimes, timesNote } from './buck-hunt.mjs';
 import { swSource, manifest, iconSvg, iconPng } from './offline.mjs';
 import {
   fetchArchive, climatology, standCoverage, SEASON_MONTHS,
@@ -1395,6 +1396,20 @@ export function createServer({ out = OPT.out } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/bucks/summary') {
         return sendJson(res, 200, buckList(db));
       }
+      const huntMatch = url.pathname.match(/^\/api\/bucks\/(\d+)\/hunt$/);
+      if (huntMatch && req.method === 'GET') {
+        const now = Number(url.searchParams.get('now')) || Date.now();
+        const lately = buckLately(db, Number(huntMatch[1]), allStands(db), { now });
+        if (!lately) return sendJson(res, 404, { error: `no buck ${huntMatch[1]}` });
+        const ahead = (await readPlan(out))?.days ?? [];
+        // Ranking two weeks is the slow part, and pointless with no stand near him.
+        const plans = lately.stands.length ? ahead.map(d => ({ date: d.date,
+          plan: dayPlan(d, { weapon: weaponFor(d.date), now, rank: list => rankSits(db, list, { now }).ranked }) })) : [];
+        const best = bestTimes(lately, plans);
+        const open = plans.filter(p => p.plan && p.plan.blocks.some(b => !b.over));
+        return sendJson(res, 200, { ...lately, best, note: timesNote(lately, best,
+          { forecast: ahead.some(d => Date.parse(d.date + 'T00:00:00Z') > now - 86400000), season: open.length > 0 }) });
+      }
       const buckMatch = url.pathname.match(/^\/api\/bucks\/(\d+)(\/profile)?$/);
       if (buckMatch && req.method === 'GET' && buckMatch[2]) {
         const profile = buckProfile(db, Number(buckMatch[1]));
@@ -1822,9 +1837,11 @@ export function createServer({ out = OPT.out } = {}) {
         const wholeDay = dayPlan(plan.days?.find(d => d.date === sit.date),
           { weapon, now, rank: list => rankSits(db, list, { now }).ranked });
         const bucks = bucksNearStands(db, stands, sit.window, now);
+        const after = buckLately(db, Number(url.searchParams.get('deer')) || 0, stands, { now });
         return sendJson(res, 200, { ...base, hasTerrain,
           weapon, usualWeapon: usual, rifleWeek: rifleWeek(Number(sit.date.slice(0, 4))),
           wholeDay, wholeDayMissing: !plan.days,
+          after, deer: allBucks(db).map(b => ({ id: b.id, name: b.name })),
           daysOut: dayGap(localDate(now, sit.utcOffsetSeconds), sit.date),
           sit: { date: sit.date, window: sit.window, rating: sit.rating, windFrom: sit.windFrom,
             windSpeed: sit.wind, temp: sit.temp, rain: sit.rain, rut: sit.rut, hours: sit.hours,

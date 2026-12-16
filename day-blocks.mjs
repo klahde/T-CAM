@@ -58,6 +58,9 @@ export function blockSit(day, block, weapon) {
     windDir: mid?.windDir ?? null, hourly: block.hours };
 }
 
+/** The light a block falls in, in bucks.mjs words. */
+const bandOf = block => (block.first ? 'dawn' : block.last ? 'dusk' : 'day');
+
 const LEVELS = ['skip', 'maybe', 'sit'];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -146,7 +149,7 @@ export function dayPlan(day, { rank, weapon, now = Date.now() }) {
       // The strongest verdict first, then the ranking's own points.
       const best = stands.filter(s => ['sit', 'maybe'].includes(s.cells[i].verdict))
         .sort((x, y) => LEVELS.indexOf(y.cells[i].verdict) - LEVELS.indexOf(x.cells[i].verdict) || y.cells[i].total - x.cells[i].total)[0];
-      return { name: b.name, label: b.label, over: b.endsAt <= now,
+      return { name: b.name, label: b.label, band: bandOf(b), over: b.endsAt <= now,
         best: best ? { id: best.id, name: best.name, verdict: best.cells[i].verdict } : null };
     }),
     stands,

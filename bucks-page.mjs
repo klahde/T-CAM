@@ -96,9 +96,38 @@ const VISITOR = document.documentElement.classList.contains('visitor');
 
 function renderBuck(b) {
   document.title = b.name + ' — TrailCam';
-  const parts = [back(), aboutCard(b)];
+  const parts = [back(), aboutCard(b), huntCard(b)];
   if (b.visits) parts.push.apply(parts, [whereCard(b), whenCard(b), weatherCard(b), historyCard(b)].filter(Boolean));
   main.replaceChildren.apply(main, parts);
+}
+
+/** Where and when to sit for him. Fetched after the page, because it ranks two weeks. */
+function huntCard(b) {
+  const c = card('Where and when to hunt this deer'), wait = el('p', 'note', 'Checking the forecast…');
+  c.appendChild(wait);
+  api('GET', '/api/bucks/' + b.id + '/hunt').then(h => {
+    const parts = [el('p', 'near', h.say)];
+    if (h.best.length) {
+      const ul = el('ol', 'times');
+      for (const t of h.best) {
+        const li = el('li'), a = el('a');
+        a.href = '/plan#' + t.date + '-' + t.window + '-deer' + b.id;
+        a.append(el('b', null, new Date(t.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + t.stand),
+          el('span', t.verdict === 'sit' ? 'ok' : 'warn', t.verdict === 'sit' ? 'Sit' : 'Maybe'),
+          el('i', null, t.label + ', ' + t.windFrom + ' wind' + (t.seen ? ', seen ' + (t.seen === 1 ? 'once' : t.seen + 'x') + ' in this light' : '') + (t.why ? '. ' + t.why.charAt(0).toUpperCase() + t.why.slice(1) : '')));
+        li.appendChild(a); ul.appendChild(li);
+      }
+      parts.push(ul);
+    }
+    if (h.note) parts.push(el('p', 'note', h.note));
+    if (h.stands.length) {
+      parts.push(el('h3', null, 'Stands this deer was near'));
+      for (const s of h.stands) { const p = el('p', 'near'); p.append(el('b', null, s.name + '. '), s.text); parts.push(p); }
+    }
+    if (h.blind.length) parts.push(el('p', 'note', 'No camera is near ' + h.blind.join(', ') + ', so it cannot show this deer.'));
+    wait.replaceWith.apply(wait, parts);
+  }).catch(err => { wait.textContent = 'Could not work this out: ' + err.message; });
+  return c;
 }
 
 /** Antlers change every year, so the count can too. The name stays until you change it. */
@@ -356,6 +385,9 @@ ${headMeta}
   .list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
   .points { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
   .points label { margin: 0; } .points select { font: inherit; padding: 5px 8px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .times { list-style: none; margin: 12px 0 0; padding: 0; } .times a { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 16px; }
+  .times i { grid-column: 1 / -1; font-style: normal; color: var(--muted); font-size: 14px; } .times span { font-weight: 650; } .times .ok { color: var(--accent); } .times .warn { color: var(--muted); }
+  .near { margin: 0 0 8px; }
   .buck { display: flex; flex-direction: column; color: var(--ink); }
   .buck:hover { border-color: var(--accent); }
   .buck b { font-size: 18px; overflow-wrap: anywhere; }

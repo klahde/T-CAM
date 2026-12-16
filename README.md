@@ -954,6 +954,11 @@ with one line saying why. The wind for that block decides first, then the time o
 day and the rut, then rain, a turning wind, and how hard you have hunted the stand.
 The times of day come from deer studies, not from your cameras.
 
+**After one deer.** Pick a named deer under **After** on Plan a day and the table
+marks where and when you have tagged him in the last 30 days. His own page lists the
+best coming times. Photos on fewer than three different days are too few for a
+pattern, and it says so. His photos never change sit, maybe or skip: the wind does.
+
 **Type of stand.** A tree stand, saddle or tripod is wide open, a ground blind is
 partly closed and a box blind is fully enclosed. The table shows how cold each block
 feels in that kind of stand. Bitter cold, rain and strong wind count against an open
