@@ -32,9 +32,10 @@
 
 import { pointToSegmentM } from './track.mjs';
 
-// The main instance turns people away when it is busy, so two mirrors follow it.
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// Public copies of one map. Any of them can be busy, so the next is asked; the
+// main one is last because it is the slowest to say so.
+const ENDPOINTS = ['https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 
 // Overridable so tests can point at a local stand-in rather than a public
 // service, and so a slow public instance can be swapped for a mirror.
@@ -136,30 +137,35 @@ export async function builtUpNear(lat, lng, radiusM, { signal, fetchImpl = fetch
   const hit = cache.get(k);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
-  let res = null, down = null;
+  let body = null, down = null;
   for (const endpoint of endpoints()) {
-    try { res = await fetchImpl(endpoint, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/x-www-form-urlencoded',
-      // Overpass answers 406 Not Acceptable to a request with no User-Agent —
-      // an HTML error page, not a JSON one, so the failure arrives looking like
-      // a parse bug rather than a policy. Naming the tool is also simply the
-      // courteous way to use a free public instance.
-      'user-agent': USER_AGENT,
-    },
-    body: new URLSearchParams({ data: overpassQuery(lat, lng, radiusM) }).toString(),
-    signal: signal ?? AbortSignal.timeout(40000),
-    }); } catch (err) { down = err; res = null; continue; }
-    if (res.ok || res.status < 429) break;
+    try {
+      const res = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          // Overpass answers 406 Not Acceptable to a request with no User-Agent —
+          // an HTML error page, not a JSON one, so the failure arrives looking like
+          // a parse bug rather than a policy. Naming the tool is also simply the
+          // courteous way to use a free public instance.
+          'user-agent': USER_AGENT,
+        },
+        body: new URLSearchParams({ data: overpassQuery(lat, lng, radiusM) }).toString(),
+        signal: signal ?? AbortSignal.timeout(40000),
+      });
+      if (!res.ok) throw new Error(`the map service returned HTTP ${res.status}`);
+      const said = await res.json();
+      // Overpass reports load shedding and timeouts in a remark on a 200, often
+      // beside whatever it had found by then. Part of an answer would read as
+      // open ground where the rest of the buildings are.
+      if (said?.remark && (!said.elements || /error|timed out|memory/i.test(said.remark))) {
+        throw new Error(`the map service refused: ${said.remark}`);
+      }
+      body = said;
+      break;
+    } catch (err) { down = err; }
   }
-  if (!res) throw down;
-  if (!res.ok) throw new Error(`the map service returned HTTP ${res.status}`);
-  const body = await res.json();
-  if (body?.remark && !body?.elements) {
-    // Overpass reports load shedding and timeouts in a remark on a 200.
-    throw new Error(`the map service refused: ${body.remark}`);
-  }
+  if (!body) throw down;
   const value = parseBuiltUp(body);
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);

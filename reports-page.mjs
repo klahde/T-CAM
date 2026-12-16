@@ -93,7 +93,7 @@ function draw(r, a, p) {
     c.appendChild(el('p', 'note', r.watchedBefore
       ? 'The stretch before had ' + plural(r.deerBefore, 'deer visit') + ' over ' + plural(r.watchedBefore, 'watched day') + '.'
       : 'No camera was being watched in the stretch before, so there is nothing to compare with.'));
-    if (r.unreviewed) { const q = el('p', 'warn', plural(r.unreviewed, 'visit') + ' still to review, not counted here. '); const l = el('a', null, 'Review'); l.href = '/review'; q.appendChild(l); c.appendChild(q); }
+    if (r.unreviewed) { const q = el('p', 'warn', plural(r.unreviewed, 'visit') + ' not tagged yet, so not counted here. '); const l = el('a', null, 'Review'); l.href = '/review'; q.appendChild(l); c.appendChild(q); }
   }
   parts.push(c);
 

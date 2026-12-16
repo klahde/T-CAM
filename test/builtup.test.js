@@ -160,3 +160,22 @@ test('the same ground twice is one request', async () => {
   await builtUpNear(44.12, -90.65, 500, { fetchImpl });
   assert.equal(calls, 1, 'the second press came out of the cache');
 });
+
+test('a partial answer is a failure, and the next copy of the map is asked', async () => {
+  clearBuiltUpCache();
+  const asked = [];
+  const answers = [
+    { ok: true, json: async () => ({ elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 31 seconds.' }) },
+    { ok: false, status: 502 },
+    { ok: true, json: async () => ({ elements: [{ id: 1, tags: { building: 'house' }, geometry: [{ lat: 44.12, lon: -90.65 }] }] }) },
+  ];
+  const fetchImpl = async url => { asked.push(url); return answers[asked.length - 1]; };
+  const was = process.env.TRAILCAM_OVERPASS_URL;
+  delete process.env.TRAILCAM_OVERPASS_URL;
+  try {
+    assert.equal((await builtUpNear(44.12, -90.65, 500, { fetchImpl })).buildings.length, 1);
+    assert.equal(new Set(asked).size, 3);
+    clearBuiltUpCache();
+    await assert.rejects(builtUpNear(44.12, -90.65, 500, { fetchImpl: async () => answers[0] }), /timed out/);
+  } finally { if (was !== undefined) process.env.TRAILCAM_OVERPASS_URL = was; }
+});

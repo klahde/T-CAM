@@ -86,7 +86,11 @@ export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFai
   }
 
   const unseen = db.prepare('SELECT COUNT(*) n, MAX(id) top FROM visits WHERE reviewed_at IS NULL').get();
-  if (unseen.n) say(`review:${unseen.top}`, 'review', `${unseen.n} ${unseen.n === 1 ? 'visit' : 'visits'} to review`, 'New photos are waiting to be tagged.', '/review');
+  const tagged = unseen.n - db.prepare(`SELECT COUNT(*) n FROM visits v WHERE reviewed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).get().n;
+  if (unseen.n) say(`review:${unseen.top}`, 'review', `${unseen.n} ${unseen.n === 1 ? 'visit' : 'visits'} to review`, 
+    tagged >= unseen.n ? 'All have your tags and only need finishing.'
+      : tagged ? `${tagged} already have your tags and only need finishing.` : 'New photos are waiting to be tagged.', '/review');
 
   for (const b of allDeer(db)) {
     const s = sightings(db, { source: 'yours', species: null, buckId: b.id }).sort((a, z) => z.ms - a.ms);
