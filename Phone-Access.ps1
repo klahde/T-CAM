@@ -41,12 +41,11 @@ if ($state.BackendState -ne 'Running') {
     exit 1
 }
 
-# The server, as a task that starts at sign-in and comes back if it falls over.
-$node = (Get-Command node).Source
+# The server, as a task that starts at sign-in and comes back if it
+# stops (Run-App.ps1 does that part).
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$run = "& '$($node -replace "'", "''")' --disable-warning=ExperimentalWarning serve.mjs --host 127.0.0.1 --port $Port"
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $PSScriptRoot `
-    -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$run; exit `$LASTEXITCODE`""
+    -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Run-App.ps1')`" -Port $Port"
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1)
