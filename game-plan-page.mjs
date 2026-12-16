@@ -80,7 +80,7 @@ function standCard(s, d) {
     + (w.dirty.length ? ' Your scent reaches the stand on a ' + w.dirty.join(', ') + ' wind.' : ' Your scent stays off the stand on any wind.'));
   const light = Object.keys(LIGHT).filter(k => s.light[k]).map(k => s.light[k] + ' ' + LIGHT[k]);
   put('Deer nearby', !s.cameras.length ? 'No camera within a quarter mile, so nothing is known.'
-    : (s.visits ? plural(s.visits, 'visit') + ' you tagged in the last year' + (light.length ? ': ' + and(light) : '') + '.' : 'None tagged in the last year.') + ' ' + and(s.cameras) + (s.watched ? ' worked on ' + plural(s.watched, 'day') + '.' : s.cameras.length === 1 ? ' has no working days on record.' : ' have no working days on record.'));
+    : (s.visits ? plural(s.visits, 'visit') + ' tagged in the last year' + (light.length ? ': ' + and(light) : '') + '.' : 'None tagged in the last year.') + ' ' + and(s.cameras) + (s.watched ? ' worked on ' + plural(s.watched, 'day') + '.' : s.cameras.length === 1 ? ' has no working days on record.' : ' have no working days on record.'));
   put('Deer you know', s.named.map(b => b.name + ' (' + b.visits + ')').join(', '));
   put('Food nearby', s.food.map(f => f.label + (f.yards ? ', ' + f.yards + ' yards ' + f.toward : ', right there')).join('. '));
   put('Notes', s.notes);

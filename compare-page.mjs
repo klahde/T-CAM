@@ -1,7 +1,8 @@
 /**
  * compare-page.mjs — two deer, next to each other.
  *
- * Opened at /compare#deer=3 to look at one deer, or #tag=41 for one photo.
+ * Opens on the two bucks most likely to be one, each already zoomed to the animal.
+ * Also /compare#deer=3 to look at one deer, #tag=41 for one photo, or #pair=41-57.
  * Each side is dragged, pinched and turned on its own, because two deer are never
  * in the same corner of two photos.
  */
@@ -52,11 +53,20 @@ function makeSide(n) {
     s.x = cx - (cx - s.x) * s.z / was; s.y = cy - (cy - s.y) * s.z / was; place();
   };
   const now = () => photosOf(s.key)[s.at] || null;
+  // Straight to the animal. One tap on Zoom out, or a double tap, shows the whole photo.
+  const aim = () => {
+    const x = now(), b = x && x.frames[s.frame].box, iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!b || !iw || !img.complete) return;
+    const w = view.clientWidth, h = view.clientHeight, k = Math.min(w / iw, h / ih);
+    s.z = Math.max(1, Math.min(6, 0.8 * Math.min(w / ((b[2] - b[0]) * k), h / ((b[3] - b[1]) * k))));
+    s.x = -((b[0] + b[2]) / 2 - iw / 2) * k * s.z * (s.flip ? -1 : 1); s.y = -((b[1] + b[3]) / 2 - ih / 2) * k * s.z; place();
+  };
+  img.onload = aim;
   const show = () => {
     const x = now(), all = photosOf(s.key);
     s.z = 1; s.x = s.y = 0; img.hidden = !x;
     if (!x) { cap.textContent = 'No photos here.'; changed(); return; }
-    img.src = x.frames[s.frame].file; place(); mark();
+    img.src = x.frames[s.frame].file; place(); aim(); mark();
     cap.textContent = (x.name ? x.name + ', ' : '') + kind(x) + '. ' + x.camera + ', ' + when(x.at) + '. Visit ' + (s.at + 1) + ' of ' + all.length
       + (x.frames.length > 1 ? ', photo ' + (s.frame + 1) + ' of ' + x.frames.length : '') + '.';
     changed();
@@ -107,6 +117,11 @@ const ruledOut = (a, b) => {
   const mine = x => (x.buckId ? D.items.filter(i => i.buckId === x.buckId).map(i => i.id) : [x.id]), A = new Set(mine(a)), B = new Set(mine(b));
   return D.apart.some(([p, q]) => (A.has(p) && B.has(q)) || (A.has(q) && B.has(p)));
 };
+/** The two most likely to be one deer, that nobody has answered about. */
+function offer(p) {
+  const a = D.items.find(x => x.id === p.a), b = D.items.find(x => x.id === p.b); if (!a || !b) return false;
+  put(sides[0], a); put(sides[1], b); said.textContent = 'Could be the same buck. ' + p.why; return true;
+}
 /** What to put beside this one next: never the same deer, visit, or one already answered. */
 function nextFor(a, after) {
   const can = D.items.filter(b => b.id !== a.id && (b.visitId === null || b.visitId !== a.visitId) && !(a.buckId && a.buckId === b.buckId) && b.sex === a.sex && !ruledOut(a, b));
@@ -143,16 +158,19 @@ async function settle(body) {
     const r = await api('POST', '/api/compare', body || {}); await load();
     // The first side stays on its deer. The second moves on to the next question.
     // Taking one back shows the pair it was about.
+    if (!body.undo && D.likely.length) { const says = r.says; offer(D.likely[0]); said.textContent = says + ' Next: ' + D.likely[0].why; }
+    else {
     const of = id => D.items.find(x => x.id === id), keep = of(r.pair ? r.pair[0] : a.id) || D.items[0], next = !body.undo && nextFor(keep);
     put(sides[0], keep); put(sides[1], next || of(r.pair ? r.pair[1] : b.id) || D.items.find(x => x.id !== keep.id));
     said.textContent = r.says + (!next && !body.undo ? ' Nothing else to compare this one with.' : '');
+    }
   } catch (err) { said.textContent = 'Not saved: ' + err.message + '.'; changed(); }
   acts.children[2].disabled = false; acts.children[3].disabled = false; acts.children[3].hidden = !D.undo;
 }
 
 function start() {
   if (D.items.length < 2) {
-    const c = card(); c.append(el('h1', null, 'Nothing to compare yet'), el('p', null, 'This needs at least two photos you tagged as a deer. Tag some in Review first.'));
+    const c = card(); c.append(el('h1', null, 'Nothing to compare yet'), el('p', null, 'This needs at least two photos tagged as a deer. They are tagged by themselves after each sync.'));
     main.replaceChildren(c); return;
   }
   const wrap = el('div', 'pair'); for (const n of [0, 1]) { sides.push(makeSide(n)); wrap.appendChild(sides[n].box); }
@@ -174,6 +192,8 @@ function start() {
   main.replaceChildren(wrap, foot, el('p', 'note', 'Tines and the shape of the main beams tell bucks apart best, along with scars and torn ears. Antlers drop in winter and grow back different, so compare within one fall. Does are hard to tell apart, so leave those unless you are sure.'));
   for (const s of sides) s.fill();
   const begin = () => {
+  const pair = /^#pair=(\d+)-(\d+)$/.exec(location.hash), hit = pair && (D.likely.find(p => p.a === +pair[1] && p.b === +pair[2]) || { a: +pair[1], b: +pair[2], why: '' });
+  if ((hit && offer(hit)) || (location.hash.length < 2 && D.likely.length && offer(D.likely[0]))) return;
   const q = new URLSearchParams(location.hash.slice(1)), deer = Number(q.get('deer')), tag = Number(q.get('tag')), photo = q.get('photo');
   const first = D.items.find(x => (photo ? x.buckId === deer && x.frames.some(f => f.id === photo) : tag ? x.id === tag : deer ? x.buckId === deer : x.sex === 'buck' && !x.buckId)) || D.items.find(x => x.sex === 'buck') || D.items[0];
   put(sides[0], first); put(sides[1], nextFor(first) || D.items.find(x => x.id !== first.id));

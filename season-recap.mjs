@@ -8,7 +8,7 @@
  */
 
 import { sightings, camerasFor } from './patterns.mjs';
-import { allDeer, allSits, detectionsWithWeather } from './db.mjs';
+import { allDeer, allSits, detectionsWithWeather, WAITING } from './db.mjs';
 import { solarOffsetMs } from './camera-days.mjs';
 
 const url = f => (f ? `/photos/${encodeURI(f.split(/[\\/]/).join('/'))}` : null);
@@ -72,8 +72,7 @@ export function recap(db, { year = null, now = Date.now() } = {}) {
     windiest: cold.some(c => Number.isFinite(c.windMph)) ? cold.filter(c => Number.isFinite(c.windMph)).reduce((a, b) => (b.windMph > a.windMph ? b : a)) : null,
     sits: { count: sits.length, counted: counted.length, deer: counted.reduce((n, s) => n + s.deer, 0), harvested: sits.filter(s => s.harvested).length,
       best: best ? { date: best.date, stand: best.stand_name, deer: best.deer, window: best.window } : null },
-    waiting: db.prepare(`SELECT started_at AS at FROM visits v WHERE reviewed_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).all().filter(v => fallOf(String(v.at).slice(0, 10)) === y).length,
+    waiting: db.prepare(`SELECT started_at AS at FROM visits v WHERE ${WAITING}`).all().filter(v => fallOf(String(v.at).slice(0, 10)) === y).length,
     stars, starsHere: stars.filter(s => s.fall === y).length,
   };
 }

@@ -51,3 +51,6 @@ Thumbs.db
 # Downloaded collar datasets — CC0, but too big for the repo (see collar-data/README.md)
 collar-data/*
 !collar-data/README.md
+
+# Recognition models, fetched by get-recognition.mjs. Large, and not ours to republish.
+recognition/

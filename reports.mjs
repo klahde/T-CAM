@@ -9,7 +9,7 @@
 
 import { activity } from './activity.mjs';
 import { sightings, camerasFor, rateOf } from './patterns.mjs';
-import { allDeer } from './db.mjs';
+import { allDeer, WAITING } from './db.mjs';
 import { typical } from './history.mjs';
 import { solarOffsetMs } from './camera-days.mjs';
 import { rifleWeek } from './hunt-season.mjs';
@@ -81,8 +81,7 @@ export function report(db, { range = 'week', end, now = Date.now() } = {}) {
     cameras: act.cameras.map(({ id, name, visits, rate, hours: h, liveDays, downDays }) => ({ id, name, visits, rate, hours: h, liveDays, downDays }))
       .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1)),
     hours, seasons, rifleWeek: rifleWeek(Number(span.from.slice(0, 4))), named, species,
-    unreviewed: db.prepare(`SELECT COUNT(*) n FROM visits v WHERE reviewed_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).get().n,
+    unreviewed: db.prepare(`SELECT COUNT(*) n FROM visits v WHERE ${WAITING}`).get().n,
     weather: days.length ? { days: days.length, hiF: mean('hi_f'), loF: mean('lo_f'),
       precipIn: days.reduce((n, d) => n + (d.precip_in ?? 0), 0), snowIn: days.reduce((n, d) => n + (d.snow_in ?? 0), 0),
       usualHiF: usual?.hiF ?? null, usualLoF: usual?.loF ?? null } : null,

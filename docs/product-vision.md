@@ -26,9 +26,10 @@ The architecture may support additional properties, camera brands, and users lat
 ## 3. Product principles
 
 ### Evidence before prediction
-- Human-confirmed detections are evidence.
-- Camera AI labels and future model output are claims/suggestions, not confirmed sightings.
-- Buck identity is assigned by the user. Never automatically identify, merge, or re-identify individual deer.
+- The app tags every visit by itself, and those tags count (changed December 2026, at the user's request: reviewing must be a choice). They are stored apart from a person's, always say so on screen, and give way to anything a person says.
+- How often the automatic tags are right is measured on the user's own tags and shown, never assumed.
+- The camera's own words are kept as it said them.
+- Likely matches between individual deer are offered side by side. Naming one is the user's answer: tested on real photos, the computer could not tell one deer from another.
 - Derived scores must show inputs, sample sizes, coverage, and uncertainty.
 - Lack of observations is not proof of no deer. A camera may be offline, quota-limited, obstructed, or not operating.
 - Missing values remain unknown; never turn missing weather or status into zero.
@@ -42,7 +43,7 @@ The architecture may support additional properties, camera brands, and users lat
 - The public GitHub repository must contain only invented coordinates and synthetic data.
 
 ### Explainable assistance
-AI may summarize evidence, identify gaps, and suggest options. It must explain why, cite underlying observations and conditions, and distinguish measured facts from inference. It must never silently edit camera pins, stand locations, animal identities, or confirmed observations.
+AI may summarize evidence, identify gaps, and suggest options. It must explain why, cite underlying observations and conditions, and distinguish measured facts from inference. It must never silently edit camera pins, stand locations, animal identities, or anything a person tagged.
 
 ### Incremental development
 Keep the existing application working at every milestone. Reuse current SQLite, API, map, weather, terrain, stand, and planning capabilities where appropriate. Inspect before implementing: several requested capabilities already exist in partial or mature form.

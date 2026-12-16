@@ -5,8 +5,10 @@
  * because the frame that was tagged is often not the one that shows his antlers.
  * A tag that counts several animals is left out: it is not one deer.
  *
- * You decide. The order things are offered in is only an order: the same number
- * of points first, then the closest in time. Every answer can be taken back.
+ * You decide. `likelyPairs` picks which two to put in front of you, from the points,
+ * the time between them and the camera. It does not go by looks: tested on real
+ * photos, two pictures of one deer were no more alike to the computer than two of
+ * different deer. Every answer can be taken back.
  */
 
 import { nextDeerName, upsertBuck, updateDetection } from './db.mjs';
@@ -20,17 +22,61 @@ export function comparable(db, { limit = 1500 } = {}) {
   const rows = db.prepare(`SELECT d.id, d.photo_id AS photoId, d.sex, d.points, d.buck_id AS buckId, b.name, p.visit_id AS visitId, p.taken_at AS at, p.camera_id AS cameraId, c.name AS camera
     FROM detections d JOIN photos p ON p.id = d.photo_id JOIN cameras c ON c.id = p.camera_id LEFT JOIN bucks b ON b.id = d.buck_id
     WHERE d.confirmed = 1 AND d.species = 'deer' AND d.count = 1 AND p.taken_at IS NOT NULL ORDER BY p.taken_at DESC, d.id DESC LIMIT ?`).all(limit);
-  const inVisit = db.prepare('SELECT id, file_path FROM photos WHERE visit_id = ? AND file_path IS NOT NULL ORDER BY taken_at, id');
-  const alone = db.prepare('SELECT id, file_path FROM photos WHERE id = ? AND file_path IS NOT NULL'), seen = new Map();
+  const cols = 'SELECT p.id, p.file_path, l.seen FROM photos p LEFT JOIN photo_looks l ON l.photo_id = p.id WHERE p.file_path IS NOT NULL AND';
+  const inVisit = db.prepare(`${cols} p.visit_id = ? ORDER BY p.taken_at, p.id`), alone = db.prepare(`${cols} p.id = ?`), seen = new Map();
   const items = [];
   for (const r of rows) {
     if (r.visitId !== null && !seen.has(r.visitId)) seen.set(r.visitId, inVisit.all(r.visitId));
     const list = r.visitId === null ? alone.all(r.photoId) : seen.get(r.visitId);
-    if (list.length) items.push({ ...r, frames: list.map(f => ({ id: f.id, file: url(f.file_path) })), first: Math.max(0, list.findIndex(f => f.id === r.photoId)) });
+    if (!list.length) continue;
+    const frames = list.map(f => ({ id: f.id, file: url(f.file_path), ...where(f.seen) }));
+    // The biggest view of it, out of the photos where it stands alone. Two animals, and nobody knows which one was tagged.
+    const best = frames.reduce((b, f, i) => (f.area > (frames[b]?.area ?? 0) ? i : b), -1);
+    items.push({ ...r, frames: frames.map(({ area, ...f }) => f), first: best >= 0 ? best : Math.max(0, list.findIndex(f => f.id === r.photoId)) });
   }
-  return { items, deer: db.prepare('SELECT id, name, sex, points FROM bucks ORDER BY name').all(),
-    apart: db.prepare('SELECT a, b FROM deer_apart').all().map(x => [x.a, x.b]), undo: fact(db, UNDO)?.says ?? null };
+  const apart = db.prepare('SELECT a, b FROM deer_apart').all().map(x => [x.a, x.b]);
+  return { items, likely: pairs(items, apart).slice(0, 12), deer: db.prepare('SELECT id, name, sex, points FROM bucks ORDER BY name').all(),
+    apart, undo: fact(db, UNDO)?.says ?? null };
 }
+
+/** Where the animal stands in a photo, when there is exactly one. */
+const where = seen => {
+  const all = seen ? JSON.parse(seen).filter(a => a.kind === 'animal') : [];
+  if (all.length !== 1) return { box: null, area: 0 };
+  const [a, b, c, d] = all[0].box;
+  return { box: all[0].box, area: (c - a) * (d - b) };
+};
+
+const DAY = 86400000;
+/** Antlers are grown new each summer, so two photos are compared only within one fall and winter. */
+const rack = at => { const d = new Date(Date.parse(at) - 6 * 3600000); return d.getUTCFullYear() - (d.getUTCMonth() < 6 ? 1 : 0); };
+const ago = ms => (ms < DAY ? 'within a day of each other' : `${Math.round(ms / DAY)} ${Math.round(ms / DAY) === 1 ? 'day' : 'days'} apart`);
+
+/**
+ * Bucks that could be the same one, the best bets first. Bucks only: does cannot be
+ * told apart this way. Never two from one visit, two you already answered about, or
+ * two whose points differ by more than one, which is as far as a blurry tine goes.
+ */
+export function pairs(items, apart) {
+  const bucks = items.filter(x => x.sex === 'buck'), of = x => (x.buckId ? 'd' + x.buckId : 't' + x.id), no = new Set();
+  const byId = new Map(items.map(x => [x.id, x]));
+  for (const [a, b] of apart) if (byId.has(a) && byId.has(b)) no.add([of(byId.get(a)), of(byId.get(b))].sort().join());
+  for (const x of items) for (const y of items) if (x.id < y.id && x.visitId !== null && x.visitId === y.visitId) no.add([of(x), of(y)].sort().join());
+  const best = new Map();
+  for (let i = 0; i < bucks.length; i++) for (let j = i + 1; j < bucks.length; j++) {
+    const a = bucks[i], b = bucks[j], key = [of(a), of(b)].sort().join(), gap = Math.abs(Date.parse(a.at) - Date.parse(b.at));
+    if (of(a) === of(b) || no.has(key) || rack(a.at) !== rack(b.at)) continue;
+    const known = Boolean(a.points && b.points), off = known ? Math.abs(a.points - b.points) : null;
+    if (off > 1) continue;
+    // Days apart, plus what each doubt is worth in days. Two names already is a decision somebody made.
+    const score = gap / DAY + (known ? off * 10 : 20) + (a.cameraId === b.cameraId ? 0 : 3) + (a.buckId && b.buckId ? 15 : 0);
+    if (score > 45 || (best.has(key) && best.get(key).score <= score)) continue;
+    const pts = !known ? 'Not all the points are counted' : off ? `${Math.min(a.points, b.points)} and ${Math.max(a.points, b.points)} points` : `Both have ${a.points} points`;
+    best.set(key, { a: a.id, b: b.id, score, newest: a.at > b.at ? a.at : b.at, why: `${pts}, seen ${ago(gap)} ${a.cameraId === b.cameraId ? 'at the same camera' : 'at two cameras'}.` });
+  }
+  return [...best.values()].sort((x, y) => x.score - y.score);
+}
+export const likelyPairs = db => comparable(db).likely;
 
 const tag = (db, id) => {
   const t = db.prepare(`SELECT d.*, p.visit_id, b.name AS deer FROM detections d JOIN photos p ON p.id = d.photo_id LEFT JOIN bucks b ON b.id = d.buck_id
@@ -64,12 +110,12 @@ export function answer(db, { a, b, same, keep = null }) {
       if (sexes.has('fawn')) throw new Error('a fawn is not kept track of by name');
       if (one.buck_id && one.buck_id === two.buck_id) throw new Error(`both are already ${one.deer}`);
       const put = (id, buckId) => {
-        const was = db.prepare('SELECT d.buck_id, d.sex, d.points, p.visit_id FROM detections d JOIN photos p ON p.id = d.photo_id WHERE d.id = ?').get(id);
+        const was = db.prepare('SELECT d.buck_id, d.sex, d.points, d.source, p.visit_id FROM detections d JOIN photos p ON p.id = d.photo_id WHERE d.id = ?').get(id);
         // Two deer side by side in one visit cannot turn out to be one.
         if (was.visit_id !== null && db.prepare(`SELECT 1 FROM detections d JOIN photos p ON p.id = d.photo_id WHERE p.visit_id = ? AND d.buck_id = ? AND d.confirmed = 1 AND d.id <> ?`).get(was.visit_id, buckId, id)) {
           throw new Error('both deer were in one of these visits, so they are not the same');
         }
-        undo.tags.push([id, was.buck_id, was.sex, was.points, buckId]);
+        undo.tags.push([id, was.buck_id, was.sex, was.points, buckId, was.source]);
         updateDetection(db, id, { buckId });
       };
       if (db.prepare('DELETE FROM deer_apart WHERE a = ? AND b = ?').run(lo, hi).changes) undo.rejoin = [lo, hi];
@@ -114,7 +160,7 @@ export function undoAnswer(db) {
       db.prepare('UPDATE bucks SET notes = ? WHERE id = ?').run(u.keptNotes[1], u.keptNotes[0]);
     }
     // A tag changed by hand since then is left as you put it.
-    for (const [id, buck, sex, points, to] of u.tags) db.prepare('UPDATE detections SET buck_id = ?, sex = ?, points = ? WHERE id = ? AND buck_id = ?').run(buck, sex, points, id, to);
+    for (const [id, buck, sex, points, to, source] of u.tags) db.prepare('UPDATE detections SET buck_id = ?, sex = ?, points = ?, source = COALESCE(?, source) WHERE id = ? AND buck_id = ?').run(buck, sex, points, source ?? null, id, to);
     if (u.apart) db.prepare('DELETE FROM deer_apart WHERE a = ? AND b = ?').run(...u.apart);
     if (u.rejoin && u.rejoin.every(id => db.prepare('SELECT 1 FROM detections WHERE id = ?').get(id))) db.prepare('INSERT OR IGNORE INTO deer_apart (a, b, at) VALUES (?, ?, ?)').run(...u.rejoin, new Date().toISOString());
     // Only if nobody has been tagged as this deer since.

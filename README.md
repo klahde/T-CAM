@@ -216,7 +216,7 @@ Schema highlights, and why:
 | `NULL` means unknown, never `0` | A camera at 0% battery is urgent; one that reports no figure is a different thing, and the health rules must tell them apart |
 | `lat` and `lng` are separate named columns | Never a positional pair — the ordering is the classic way to get this wrong |
 | Detections are per **animal** | So one frame can hold two different bucks |
-| `source` is `camera-ai` or `manual` | An unreviewed machine tag is never mistaken for a human identification |
+| `source` is `camera-ai`, `assist` or `manual` | What the camera said, what the app tagged and what you said are never mistaken for each other |
 | Bucks are global; cameras belong to properties | A buck seen on two properties is one buck |
 | Weather is stored for **every** hour | The hours with no detections are the control group; without them no pattern can be tested |
 | Weather locations match on distance, not a grid | Two cameras 200 m apart can round into different grid cells; distance matching keeps them on one record |
@@ -257,13 +257,38 @@ and deer names are left out unless you tick them.
 **Turn on alerts on this device**. An iPhone allows this only from the icon, not
 from a Safari tab.
 
+### Photos tag themselves
+
+After every sync the app looks at each new photo and tags the visit: which animal,
+how many, and buck or doe. Those tags count on every page. You never have to open
+Review. If you do, anything you change is yours, and the app leaves that visit
+alone from then on. **Turn off** at the top of Review stops it.
+
+It goes by the camera's own word, and checks a "buck" against the bucks and does
+you tagged yourself, so your corrections make it better. Review shows how often it
+agrees with you. From January to June it says "deer" when it sees no antlers, not
+"doe". A fawn or a button buck can be called a doe.
+
+This needs two models, fetched once:
+
+    node get-recognition.mjs
+
+That is about 155 MB from npmjs.org, zenodo.org and huggingface.co, each checked against
+a fixed fingerprint. Everything after that runs on your computer, and no photo
+leaves it. Without them the app still tags, by the camera's word alone.
+
 ### Two deer side by side
+
+When two photos could be the same buck, the Deer page shows them next to each
+other, zoomed in, with the answer one tap away, and you can get an alert. They are
+picked by points, dates and camera, not by looks: on real photos the computer
+could not tell one deer from another. Leaving it alone changes nothing.
+
 
 **Compare photos side by side** is on the Deer page, on each deer, and in Review.
 Pinch or scroll to zoom, drag to move, **Flip** to turn one around, and
-**Brighten** for night photos. Then say **Same deer** or **Different**. You decide:
-nothing is matched for you, and the order photos are offered in is only the same
-number of points first, then closest in time. **Undo** takes back the last answer.
+**Brighten** for night photos. Then say **Same deer** or **Different**. **Undo**
+takes back the last answer.
 
 If both already have names, it asks which one is right and moves every visit to it.
 
@@ -1503,7 +1528,7 @@ is gated on sighting data.
 | Stand choice from your own photos | **Working** once photos exist — refuses below 10 matched camera-hours |
 | Photo download and paging | **Working** — first real run 2026-08-29 found and fixed the one path bug |
 | Sighting log — deer per camera per hour | **Working** — the review screen, with the camera's own AI guess offered as a suggestion; only what a person confirms counts |
-| Individual buck identification | **Working, by hand** — name a buck in review and every later tag is one click. Assisted matching stays future work; automated re-identification from trail-camera images is not a solved problem |
+| Individual buck identification | **Working, by hand** — name a buck in review and every later tag is one click. Likely pairs are suggested side by side; the app does not name a deer by itself, because tested on real photos it could not tell them apart |
 | Movement vs. weather, learned from your ground | **The measurement exists** — the statistics board cuts your own rates by wind octant, temperature, barometer and time of day, per camera, against the hours that camera was actually watching. It still needs a season of sightings before most cells mean anything, and it refuses cell by cell rather than guessing |
 | Stand and camera spots from observed patterns | **Working**, after 30 watched days |
 | Daily pick in season, alerts, reports | **Working** |

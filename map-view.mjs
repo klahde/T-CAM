@@ -5915,11 +5915,11 @@ function heatFillControls() {
   // Who and whose tags are ONE choice, because they are not independent: only
   // you name a buck, and only the camera sorts bucks from does.
   fill(heatWho, (add, group) => {
-    const yours = group('Your tags');
-    add(yours, 'yours:deer', 'all deer, your tags');
-    add(yours, 'yours:buck', 'bucks, your tags');
-    add(yours, 'yours:doe', 'does, your tags');
-    add(yours, 'yours:fawn', 'fawns, your tags');
+    const yours = group('Tags');
+    add(yours, 'yours:deer', 'all deer, tagged');
+    add(yours, 'yours:buck', 'bucks, tagged');
+    add(yours, 'yours:doe', 'does, tagged');
+    add(yours, 'yours:fawn', 'fawns, tagged');
     if (HEAT.bucks.length) add(yours, 'yours:named', 'any deer you named');
     for (const b of HEAT.bucks) add(yours, 'yours:' + b.id, b.name);
     const cam = group("The camera's guesses");

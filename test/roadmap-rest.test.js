@@ -69,7 +69,7 @@ test('a busy camera is told once it is far past chance, however much of it is ta
 });
 
 test('a kind turned off goes at once, stays off, and leaves the rest alone', () => {
-  const g = ground(), b = upsertBuck(g.db, 'Split G2'); g.snap(iso(1, 'T18:00:00Z'), { confirmed: true, buckId: b.id }); groupVisits(g.db);
+  const g = ground(), b = upsertBuck(g.db, 'Split G2'); g.snap(iso(1, 'T18:00:00Z'), { confirmed: true, buckId: b.id }); g.snap(iso(1, 'T12:00:00Z')); groupVisits(g.db);
   updateAlerts(g.db, { now: NOW });
   assert.ok(listAlerts(g.db).some(a => a.kind === 'daylight') && listAlerts(g.db).some(a => a.kind === 'review'));
   setKind(g.db, 'daylight', false);

@@ -23,12 +23,10 @@
  *    thousands of frames; a mouse round trip per frame is the difference
  *    between an evening's work and never finishing.
  *
- * 4. The camera's own AI tag is a SUGGESTION, never a tag. It renders apart
- *    from your tags, in the vendor's own words; agreeing (Y, or a click)
- *    writes YOUR tag, and the unconfirmed claim stays behind as the record of
- *    what the machine said. The first real photos arrived looking already
- *    tagged, which made Enter feel natural and left every guess unconfirmed —
- *    and unconfirmed means invisible to the stand ranking.
+ * 4. Nobody has to come here. auto-tag.mjs tags each visit after a sync, and those
+ *    tags count on every page. They say so on screen, and the first thing you
+ *    change, or "Looks right", makes the visit yours. The camera's own words are
+ *    still shown apart, as the record of what it said.
  *
  * A separate page from the dashboard on purpose: this is a task you sit down to
  * do, not something to glance at beside a map.
@@ -67,7 +65,7 @@ ${headMeta}
   header h1 { margin: 0; font-size: 17px; }
   header a { color: var(--accent); text-decoration: none; font-size: 13px; }
   .count { color: var(--muted); font-size: 13px; }
-  .count b { color: var(--ink); }
+  .count b { color: var(--ink); } .count[hidden] { display: none !important; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px;
          padding: 18px 20px; align-items: start; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
@@ -118,6 +116,8 @@ ${headMeta}
   .tags .is select { width: auto; flex: 1 1 120px; min-width: 0; }
   .tags .is form { display: flex; gap: 6px; flex: 1 0 100%; }
   .sortbar { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+  .sortbar button { font: inherit; font-weight: 600; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 4px 0; text-decoration: underline; }
+  .sub.auto { margin: 4px 0 0; font-size: 13px; }
   .sortbar a { color: var(--accent); font-weight: 600; }
   .empty { color: var(--muted); font-size: 13px; font-style: italic; }
   @media (hover: none) { .keys button kbd { display: none; } .keys button { min-height: 46px; } .toast { bottom: calc(70px + env(safe-area-inset-bottom)); } }
@@ -263,6 +263,8 @@ async function loadQueue() {
   queue = data.visits;
   D.unsorted = data.unsorted;
   D.remaining = data.remaining;
+  D.sorted = data.sorted;
+  D.auto = await api('GET', '/api/auto').catch(() => null);
   const history = await api('GET', '/api/recently-reviewed?limit=50');
   recentlyReviewed = history.visits || [];
   visit = queue[0] || null;
@@ -271,43 +273,6 @@ async function loadQueue() {
   }
   frame = 0;
   render();
-  ensureHashes(visit);
-}
-
-// ---- fingerprints -------------------------------------------------------
-// Each frame is hashed HERE, on a canvas, because the browser is the only
-// JPEG decoder in the house (see phash.mjs). Downloaded frames only: a
-// vendor-CDN fallback is cross-origin, which taints the canvas — and a frame
-// still on the vendor's servers is not evidence on disk yet anyway.
-const hashing = new Set();
-async function ensureHashes(v) {
-  if (!v) return;
-  let stored = 0;
-  for (const p of v.photos) {
-    if (!p.file || p.hashed || hashing.has(p.id)) continue;
-    hashing.add(p.id);
-    try {
-      const img = new Image();
-      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = p.file; });
-      const canvas = document.createElement('canvas');
-      canvas.width = PHASH.HASH_W; canvas.height = PHASH.HASH_H;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0, PHASH.HASH_W, PHASH.HASH_H);
-      const data = ctx.getImageData(0, 0, PHASH.HASH_W, PHASH.HASH_H).data;
-      await api('POST', '/api/photos/' + encodeURIComponent(p.id) + '/phash',
-        { phash: PHASH.dhashHex(PHASH.lumaFromRGBA(data)) });
-      p.hashed = true;
-      stored++;
-    } catch (err) { /* an unreadable frame stays unhashed; there is nothing to say */ }
-  }
-  // With new fingerprints stored the server may now have a wind verdict for
-  // this visit — one refetch picks it up, only while it is still on screen.
-  if (stored && visit && visit.id === v.id) {
-    try {
-      visit = await api('GET', '/api/visits/' + visit.id);
-      render();
-    } catch (err) { /* the next action refetches anyway */ }
-  }
 }
 
 const when = iso => {
@@ -317,10 +282,27 @@ const when = iso => {
     + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 };
 
+/** What the app did by itself, how often it is right, and the switch. */
+function autoBar() {
+  const bar = el('div', 'sortbar'), a = D.auto;
+  if (!a) { bar.hidden = true; return bar; }
+  const one = D.sorted === 1;
+  bar.append(el('b', null, a.on ? 'New photos are tagged for you. ' : 'Automatic tags are off. '),
+    a.on ? (D.sorted ? D.sorted + (one ? ' visit was' : ' visits were') + ' tagged by the app. Checking ' + (one ? 'it' : 'them') + ' is up to you. ' : 'You never have to open this page. ') : 'New photos wait here for you. ');
+  if (a.on && a.record && a.record.of >= 10) bar.append('On the ' + a.record.of + ' deer visits you tagged yourself, it gets buck or doe right on ' + a.record.right + '. ');
+  if (a.on && !a.eyes) bar.append('The recognition files are missing, so it goes by the camera alone. ');
+  const b = el('button', 'editor', a.on ? 'Turn off' : 'Turn on'); b.type = 'button';
+  b.onclick = async () => { b.disabled = true; try { await api('POST', '/api/auto', { on: !a.on }); await loadQueue(); } catch (err) { toast(err.message, true); b.disabled = false; } };
+  bar.appendChild(b);
+  return bar;
+}
+
 function render() {
   countEl.innerHTML = '<b>' + D.remaining + '</b> visit' + (D.remaining === 1 ? '' : 's')
-    + (sorting ? ' to sort into bucks and does' : ' left to review');
+    + (sorting ? ' to sort into bucks and does' : ' without a tag');
+  countEl.hidden = !D.remaining && !sorting;
   mainEl.textContent = '';
+  if (!sorting) mainEl.appendChild(autoBar());
   if (sorting || D.unsorted) {
     const bar = el('div', 'sortbar', sorting
       ? 'Sorting deer you already tagged. Say buck, doe or fawn for each one. '
@@ -335,7 +317,7 @@ function render() {
     const done = el('div', 'done');
     done.appendChild(el('h2', null, D.remaining === 0 ? 'All caught up' : 'Nothing to show'));
     done.appendChild(el('p', null, sorting ? 'Every deer you tagged says buck, doe, fawn or not sure.' : D.remaining === 0
-      ? 'Every visit has been looked at. New ones appear here after the next sync.'
+      ? 'Nothing needs you. New photos are tagged by themselves after each sync.'
       : 'No visits loaded. Run a sync, then group photos into visits.'));
     mainEl.appendChild(done);
     renderRecentlyReviewed();
@@ -427,9 +409,11 @@ function render() {
   // tagged, Enter felt natural, and the guess stayed unconfirmed for ever —
   // invisible to the ranking, which counts only confirmed sightings.
   const human = visit.detections.filter(d => d.source !== 'camera-ai');
+  const auto = visit.auto && human.every(d => d.source === 'assist');
+  if (auto) tagCard.appendChild(el('div', 'sub auto', 'Tagged by the app. ' + visit.auto + (human.length ? ' Change anything that is wrong, or leave it.' : '')));
   const list = el('ul', 'tags');
   if (!human.length) {
-    list.appendChild(el('li', 'empty', 'Nothing tagged yet.'));
+    list.appendChild(el('li', 'empty', auto ? 'No animal.' : 'Nothing tagged yet.'));
   } else {
     for (const d of human) {
       const li = document.createElement('li');
@@ -482,7 +466,7 @@ function render() {
     }
     if (sug.mapped.length) {
       box.appendChild(el('div', 'note',
-        'A guess is not evidence until you agree. Y agrees with all of it.'));
+        'Y agrees with all of it.'));
     }
     tagCard.appendChild(box);
   }
@@ -520,7 +504,7 @@ function render() {
   addBtn('Other', 'O', () => tag('other'));
   if (!sorting) addBtn('Nothing here', 'N', nothingHere);
   tagCard.appendChild(el('div', 'sub', 'One press for each animal. Two does is Doe, twice.'));
-  addBtn('Next visit', 'ENTER', () => finish(true), 'wide primary');
+  addBtn(auto ? 'Looks right, next' : 'Next visit', 'ENTER', () => finish(true), 'wide primary');
   tagCard.appendChild(keys);
 
   side.appendChild(tagCard);
@@ -765,15 +749,14 @@ async function finish(hadSomething) {
   }
   busy = true;
   try {
-    await api('POST', '/api/visits/' + visit.id + '/review', { reviewed: true });
-    D.remaining = Math.max(0, D.remaining - 1);
+    await api('POST', '/api/visits/' + visit.id + '/review', { reviewed: true, empty: !hadSomething });
+    if (visit.auto) D.sorted = Math.max(0, D.sorted - 1); else D.remaining = Math.max(0, D.remaining - 1);
     queue = queue.filter(v => v.id !== visit.id);
     visit = queue[0] || null;
     frame = 0;
-    if (!visit && D.remaining > 0) return loadQueue();
+    if (!visit && D.remaining + D.sorted > 0) return loadQueue();
     await rankBucksForVisit(visit);
     render();
-    ensureHashes(visit);
     toast(hadSomething ? 'Marked reviewed' : 'Marked reviewed \\u2014 nothing there');
   } catch (err) { toast(err.message, true); } finally { busy = false; }
 }

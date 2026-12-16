@@ -1,7 +1,7 @@
 /**
  * daily.mjs — what happens after each sync, once the photos and forecast are in.
  *
- *   node daily.mjs                    weather history, property lines, backup, alerts
+ *   node daily.mjs                    photo tags, weather history, property lines, backup, alerts
  *   node daily.mjs --failed "why"     the sync did not finish; say so in the app
  *
  * Each part stands alone: a weather archive having a bad day must not cost you
@@ -18,6 +18,8 @@ import { refreshGround } from './spots.mjs';
 import { refreshFood } from './food.mjs';
 import { updateAlerts } from './alerts.mjs';
 import { pushAll } from './push.mjs';
+import { sortPhotos } from './auto-tag.mjs';
+import { updateVisitHeadings } from './travel.mjs';
 import { rankSits, terrainFor } from './serve.mjs';
 
 const out = process.env.TRAILCAM_OUT || 'spypoint-data';
@@ -28,6 +30,12 @@ const step = async (name, run) => {
   catch (err) { console.log(`${name}: ${err.message}`); }
 };
 try {
+  // Also after a failed sync: photos that did arrive are still worth sorting.
+  await step('Photos', async () => {
+    const r = await sortPhotos(db, { out });
+    updateVisitHeadings(db);
+    return `${r.looked} looked at${r.failed ? `, ${r.failed} could not be read` : ''}${r.off ? '; automatic tags are off' : `, ${r.changed} visit(s) tagged`}${r.ready ? '' : '; the recognition files are missing, run node get-recognition.mjs'}`;
+  });
   if (!failed) {
     await step('Weather history', async () => { const r = await updateHistory(db); return r.note ?? `${r.days} day(s) updated`; });
     await step('Forecast check', async () => { await updateTrust(db); });

@@ -24,12 +24,10 @@
  * and would have been suggested away. At 17×16 the same blob rewrites
  * dozens of bits of 256 while pure exposure drift still moves none.
  *
- * WHO COMPUTES IT: the browser. Hashing needs pixels, pixels need a JPEG
- * decoder, and a JPEG decoder in dependency-free Node is a project of its
- * own — while every browser ships one. The review screen already loads every
- * frame at full size, so it downsamples on a canvas, hashes with the copy of
- * these functions the page carries, and posts the hash back. The server
- * stores and compares; it never decodes an image.
+ * WHO COMPUTES IT: recognize.mjs, after each sync, with the decoder in jpeg.mjs.
+ * It used to be the browser, which meant nothing was known about a photo until
+ * somebody opened it. A browser shrinks a picture its own way, about 20 bits off
+ * from this one, so migration 27 dropped the old ones rather than mix the two.
  *
  * Hashes are prefixed 'd1:' so a future algorithm cannot be compared against
  * this one by accident — cross-algorithm distances are noise wearing numbers.

@@ -167,7 +167,7 @@ export function activity(db, { who = 'deer', source = 'yours', range = 'all', fr
     if (source !== 'yours') throw new Error('for the camera\'s own words, ask for vendor-buck or vendor-doe');
     query.sex = who;
   } else if (who !== 'deer') {
-    if (source !== 'yours') throw new Error('a named buck comes only from your own tags');
+    if (source !== 'yours') throw new Error('a named buck comes only from tags');
     query.species = null;
     if (who === 'named') query.namedOnly = true;
     else {

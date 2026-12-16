@@ -30,11 +30,11 @@ import {
   openDb, allCameras, counts, allStands, createStand, updateStand, deleteStand,
   STAND_TYPES, COMPASS, saveTerrainGrid, terrainGridCovering, terrainGridAt,
   allMarkers, createMarker, updateMarker, deleteMarker, MARKER_KINDS, MARKER_LABELS,
-  groupVisits, allVisits, visitById, photosForVisit, reviewVisit, logReviewAction, recentReviewActions, recentlyReviewedVisits,
+  groupVisits, allVisits, visitById, photosForVisit, reviewVisit, handsOff, stepBack, logReviewAction, recentReviewActions, recentlyReviewedVisits,
   detectionsForVisit, addDetection, updateDetection, deleteDetection, checkDetection,
   setCameraView, setCameraPlacement, cameraPoint, cameraDays, cameraLocationHistory,
   allBucks, allDeer, nextDeerName, unsortedDeer, rankedBucksForVisit, upsertBuck, recentDetectionCounts, SPECIES, DEER_CLASS, speciesFromVendorWord,
-  upsertProperty, allProperties, assignPropertyMembers, setPhotoPhash, emptyBaseline,
+  upsertProperty, allProperties, assignPropertyMembers, emptyBaseline,
   saveWindClimatology, windClimatology,
   allRoutes, routesForStand, createRoute, updateRoute, deleteRoute, routeById,
   logSit, updateSit, deleteSit, allSits, sitById, SIT_WINDOWS,
@@ -114,6 +114,8 @@ import {
   fetchElevationGrid, contourLines, hillshade, gridStats, gridBounds,
   slopeAspect, metresToFeet, planGrid, slopeAspectAt, packElevations,
 } from './terrain.mjs';
+import { isOn, setOn, tagVisits, record } from './auto-tag.mjs';
+import { missing } from './get-recognition.mjs';
 import { buildStamp, isStale, stampLine } from './build-stamp.mjs';
 
 const argv = process.argv.slice(2);
@@ -237,9 +239,6 @@ export function photoForClient(p) {
     location: Number.isFinite(p.location_lat) && Number.isFinite(p.location_lng)
       ? { lat: p.location_lat, lng: p.location_lng, source: p.location_source, at: p.location_at }
       : null,
-    // Whether a fingerprint exists — so the review page hashes each frame
-    // exactly once, instead of re-posting every time it is looked at.
-    hashed: isHash(p.phash),
   };
 }
 
@@ -776,6 +775,9 @@ function propertyLabel(g, home) {
   return bits.length ? bits.join(', ') : describeGround(g);
 }
 
+/** Look at and tag new photos in the background. Does nothing until the app itself is running. */
+let sortLater = () => {};
+
 export function createServer({ out = OPT.out } = {}) {
   let db;
   try {
@@ -818,7 +820,7 @@ export function createServer({ out = OPT.out } = {}) {
         return send(res, 200, 'text/html; charset=utf-8', reviewHtml({
           species: SPECIES, deerClasses: DEER_CLASS,
           bucks: allDeer(db), unsorted: unsortedDeer(db),
-          remaining: allVisits(db, { unreviewed: true, limit: 100000 }).length,
+          remaining: allVisits(db, { waiting: true, limit: 100000 }).length,
         }));
       }
 
@@ -900,6 +902,7 @@ export function createServer({ out = OPT.out } = {}) {
               db.prepare('VACUUM INTO ?').run(path.join(dir, 'before-card-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db'));
               job.result = await runImport(db, out, plan, { answers: b.answers ?? {},
                 onProgress: (n, of) => { job.done = n; job.total = of; } });
+              sortLater(out);
             } catch (err) { job.error = err.message; }
             job.running = false;
           })();
@@ -1275,7 +1278,9 @@ export function createServer({ out = OPT.out } = {}) {
           visits,
           // Counted separately from the page, so the queue can say how much is
           // left rather than how much it happened to fetch.
-          remaining: allVisits(db, { unreviewed: !unsorted, unsorted, limit: 100000 }).length,
+          remaining: allVisits(db, unsorted ? { unsorted, limit: 100000 } : { waiting: true, limit: 100000 }).length,
+          // Tagged by the app and looked at by nobody. Checking them is up to you.
+          sorted: db.prepare('SELECT COUNT(*) n FROM visits v JOIN auto_visits a ON a.visit_id = v.id WHERE v.reviewed_at IS NULL AND a.off = 0').get().n,
           unsorted: unsortedDeer(db),
           species: SPECIES, deerClasses: DEER_CLASS,
         });
@@ -1326,6 +1331,8 @@ export function createServer({ out = OPT.out } = {}) {
           const id = Number(reviewMatch[1]);
           const reviewed = b.reviewed !== false;
           const updated = reviewVisit(db, id, { reviewed, notes: b.notes });
+          // Finished as it stands: the app's tags were right. Nothing there: they were not.
+          if (reviewed) handsOff(db, id, { agree: b.empty !== true });
           logReviewAction(db, id, {
             reviewed,
             source: url.pathname,
@@ -1360,22 +1367,25 @@ export function createServer({ out = OPT.out } = {}) {
             // row through updateDetection, so a rejected tag answered 400 and
             // quietly left the invalid row in the database anyway.
             checkDetection(spec);
+            const visitId = db.prepare('SELECT visit_id FROM photos WHERE id = ?').get(spec.photoId)?.visit_id;
+            if (visitId != null) handsOff(db, visitId);
             return sendJson(res, 201, addDetection(db, spec));
           } catch (err) {
             return sendJson(res, 400, { error: err.message });
           }
         }
       }
-      // The review page computes a frame's fingerprint on a canvas (the
-      // browser is the only JPEG decoder in the house — see phash.mjs) and
-      // posts it here. Validated by shape, so a future algorithm's hashes
-      // cannot slip in and be compared against this one's.
       const starMatch = url.pathname.match(/^\/api\/photos\/(.+)\/star$/);
       if (starMatch && req.method === 'POST') {
         const b = await readJson(req);
         try { return sendJson(res, 200, star(db, decodeURIComponent(starMatch[1]), b.on !== false)); } catch (err) {
           return sendJson(res, 404, { error: err.message });
         }
+      }
+      if (url.pathname === '/api/auto') {
+        if (req.method === 'POST') { const b = await readJson(req); setOn(db, b.on === true); if (b.on === true) { tagVisits(db); sortLater(out); } }
+        else if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET or POST' });
+        return sendJson(res, 200, { on: isOn(db), eyes: missing().length === 0, record: record(db) });
       }
       if (req.method === 'GET' && url.pathname === '/api/stars') return sendJson(res, 200, starred(db));
       if (req.method === 'GET' && url.pathname === '/api/season') {
@@ -1398,18 +1408,6 @@ export function createServer({ out = OPT.out } = {}) {
           }
         }
       }
-      const phashMatch = url.pathname.match(/^\/api\/photos\/(.+)\/phash$/);
-      if (phashMatch && req.method === 'POST') {
-        const b = await readJson(req);
-        if (!isHash(b.phash)) {
-          return sendJson(res, 400, { error: 'not a d1 fingerprint' });
-        }
-        const id = decodeURIComponent(phashMatch[1]);
-        return setPhotoPhash(db, id, b.phash)
-          ? sendJson(res, 200, { id, phash: b.phash })
-          : sendJson(res, 404, { error: `no photo with id ${id}` });
-      }
-
       const detMatch = url.pathname.match(/^\/api\/detections\/(\d+)$/);
       if (detMatch) {
         const id = Number(detMatch[1]);
@@ -1426,6 +1424,8 @@ export function createServer({ out = OPT.out } = {}) {
           }
         }
         if (req.method === 'DELETE') {
+          const row = db.prepare('SELECT d.source, p.visit_id FROM detections d JOIN photos p ON p.id = d.photo_id WHERE d.id = ?').get(id);
+          if (row) stepBack(db, row.visit_id);
           return deleteDetection(db, id)
             ? sendJson(res, 200, { deleted: id })
             : sendJson(res, 404, { error: `no detection with id ${id}` });
@@ -2472,6 +2472,18 @@ async function main() {
     return;
   }
   const shown = OPT.host === '0.0.0.0' ? localAddress() : OPT.host;
+
+  // In a process of its own, so looking at photos never holds up a page.
+  let sorting = false;
+  sortLater = async dir => {
+    if (sorting) return;
+    sorting = true;
+    const { spawn } = await import('node:child_process');
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(import.meta.dirname, 'sort-photos.mjs')],
+      { env: { ...process.env, TRAILCAM_OUT: path.resolve(dir) }, stdio: 'ignore', windowsHide: true });
+    child.once('error', () => { sorting = false; }); child.once('exit', () => { sorting = false; });
+  };
+  sortLater(OPT.out);
 
   console.log(`\n  TrailCam is running — ${stampLine(BUILD)}.\n`);
   console.log(`    On this computer:  http://127.0.0.1:${OPT.port}`);

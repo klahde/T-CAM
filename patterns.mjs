@@ -41,7 +41,8 @@
  * them apart, and never let one masquerade as the other. Every figure in this
  * file is computed twice and returned in a labelled pair:
  *
- *   yours  — d.confirmed = 1. A person looked at the photograph and said so.
+ *   yours  — d.confirmed = 1. You said so, or the app tagged it by itself and
+ *            you have not said otherwise (source 'assist', see auto-tag.mjs).
  *            A camera-ai row that Kent later confirmed counts HERE, because
  *            what makes it evidence is the looking, not who guessed first.
  *   camera — d.source = 'camera-ai' AND d.confirmed = 0. The vendor's
@@ -68,7 +69,7 @@ import { cameraPoint, VENDOR_SPECIES } from './db.mjs';
  * detections query; both halves are literal, neither takes user input.
  */
 export const SOURCES = [
-  { key: 'yours', label: 'Your tags', short: 'yours', where: 'd.confirmed = 1' },
+  { key: 'yours', label: 'Tags', short: 'tagged', where: 'd.confirmed = 1' },
   {
     key: 'camera', label: "The camera's guesses", short: 'camera',
     where: "d.source = 'camera-ai' AND d.confirmed = 0",

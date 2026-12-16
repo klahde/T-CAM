@@ -129,30 +129,16 @@ async function serving(t) {
   };
 }
 
-test('a stored fingerprint must be one, and belong to a photo', async t => {
-  const { json } = await serving(t);
-  assert.equal((await json('POST', '/api/photos/spypoint:p0/phash',
-    { phash: 'not-a-hash' })).status, 400);
-  assert.equal((await json('POST', '/api/photos/nope/phash',
-    { phash: EMPTY_HASH })).status, 404);
-  const ok = await json('POST', '/api/photos/spypoint:p0/phash', { phash: EMPTY_HASH });
-  assert.equal(ok.status, 200);
-});
-
 test('reviewed-empty frames become the baseline; the suggestion follows', async t => {
   const { out, json } = await serving(t);
-  // The browser's part, played by hand: hash every frame.
+  const hand = openDb(out);
   for (const [nid, h] of [['p0', EMPTY_HASH], ['p1', EMPTY_HASH], ['p2', EMPTY_HASH],
-    ['p3', EMPTY_HASH], ['p4', DEER_HASH]]) {
-    assert.equal((await json('POST', '/api/photos/spypoint:' + nid + '/phash',
-      { phash: h })).status, 200);
-  }
+    ['p3', EMPTY_HASH], ['p4', DEER_HASH]]) setPhotoPhash(hand, 'spypoint:' + nid, h);
+  hand.close();
 
   // Nothing is suggested before anything has been reviewed.
   let data = await (await json('GET', '/api/visits?unreviewed=1')).json();
   assert.ok(data.visits.every(v => v.wind === null), 'no baseline, no verdict');
-  assert.ok(data.visits.every(v => v.photos.every(p => p.hashed)),
-    'but the page is told the fingerprints exist');
 
   // Review the three-frame burst as empty — the camera's own unconfirmed
   // claim on one of its frames must NOT keep it out of the baseline.
@@ -203,14 +189,11 @@ test('the baseline is per camera and per algorithm', () => {
 // The pages carry it
 // ---------------------------------------------------------------------------
 
-test('the review page hashes frames and says when a visit looks like wind', () => {
+test('the review page says when a visit looks like wind', () => {
   const html = reviewHtml({});
   const [script] = [...html.matchAll(
     /<script(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-  assert.match(script, /PHASH\.dhashHex\(PHASH\.lumaFromRGBA/, 'the emitted copy does the hashing');
   assert.match(script, /Looks like wind/, 'the verdict speaks under its own heading');
   assert.match(script, /you reviewed as empty on this camera/,
     'and names whose judgement it is measured against');
-  assert.match(script, /p\.file \|\| p\.hashed \|\| hashing\.has|!p\.file \|\| p\.hashed \|\| hashing\.has/,
-    'frames are hashed once, and only downloaded ones');
 });

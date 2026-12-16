@@ -175,8 +175,30 @@ Worth keeping, because it is the part that will come up again:
   alphabetically. That is a prior derived from Kent's own records rather than a
   guess about pixels, it needs no key, and nothing leaves the machine.
 
+### Reversed for what it is, kept for which one it is (December 2026)
+
+The owner asked for tagging with nothing required of him. Species and buck or doe
+are now automatic (`auto-tag.mjs`, `recognize.mjs`). The two objections above were
+answered: the models run inside Node as WebAssembly, so there is no key, no upload
+and no Python. They are fetched once by `get-recognition.mjs` and kept out of git.
+
+Measured on 33 reviewed visits from 640x360 cellular photos:
+
+| | |
+|---|---|
+| An animal found where there was one | 32 of 33 visits |
+| Buck or doe, going by the camera alone | 28 of 31 |
+| Buck or doe, camera plus the user's own tags as lessons, each visit held out | 30 of 31 |
+| Nearest-looking photo is from the same visit (DINOv2) | 25 of 69 |
+
+The last row is why identity stays a question. Frames seconds apart are the easiest
+case there is, and it failed most of them. Describing a buck and a doe in words to
+SigLIP 2 also failed; only learning from tagged examples worked. The numbers are
+small, so `track()` measures them again after every sync. Larger photos may change
+this answer, and are the thing to try first.
+
 **One thing could not be undone.** `MIGRATIONS` is append-only, so migration 19
-stays: `detections.source` still permits `'assist'`. Nothing can write it now —
+stays: `detections.source` still permits `'assist'`. Nothing could write it until auto-tag.mjs —
 the code that would have is deleted — so it is an allowed value with no
 producer. Deleting a shipped migration would leave a fresh database with a
 different schema from one that had already run it, which is the exact drift the

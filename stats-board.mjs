@@ -42,7 +42,7 @@ export const statsMarkup = String.raw`
   <div class="sb-top">
     <div id="sbTotals" class="sb-totals"></div>
     <div class="sb-key">
-      <span class="sb-chip yours"><i></i>Your tags</span>
+      <span class="sb-chip yours"><i></i>Tags</span>
       <span class="sb-chip camera"><i></i>The camera&rsquo;s guesses</span>
     </div>
   </div>
@@ -58,7 +58,7 @@ export const statsMarkup = String.raw`
   <div id="sbAxisBtns" class="sb-axisbtns"></div>
   <div id="sbMatrixArea"></div>
 
-  <h3 class="sb-h">Named bucks <em>your confirmed tags only &mdash; the camera says &ldquo;deer&rdquo;, never which one</em> <a class="reviewlink" href="/bucks">each one&rsquo;s history &rarr;</a></h3>
+  <h3 class="sb-h">Named bucks <em>tagged photos only &mdash; the camera says &ldquo;deer&rdquo;, never which one</em> <a class="reviewlink" href="/bucks">each one&rsquo;s history &rarr;</a></h3>
   <div id="sbBuckArea"></div>
 </section>
 `;
@@ -464,7 +464,7 @@ async function loadStats() {
   sbDrawTotals();
   sbNote.textContent = 'Every figure is a rate per 100 hours the camera was actually watching '
     + '— quota-dark and silent days are in neither the top nor the bottom of the fraction. '
-    + 'Your tags and the camera’s guesses are counted separately and never added together.';
+    + 'Tags and the camera’s guesses are counted separately and never added together.';
   sbDrawBoard();
   sbDrawCurves();
   sbDrawAxisButtons();

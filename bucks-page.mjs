@@ -75,8 +75,9 @@ function renderList(bucks) {
   document.title = 'Deer — TrailCam';
   if (!bucks.length) {
     const c = card('No deer told apart yet');
-    c.appendChild(el('p', 'note', 'In Review, tag a buck or a doe, then pick "New" under which one it is. A buck with his points counted is named for them, like 8-Point #1, and the history builds here.'));
+    c.appendChild(el('p', 'note', 'When two photos look likely to be the same buck, they show up here side by side. You can also name one yourself in Review.'));
     main.replaceChildren(c);
+    suggest();
     return;
   }
   const what = b => (b.sex === 'doe' ? 'Doe' : 'Buck') + (b.points ? ', ' + b.points + ' points' : '');
@@ -88,11 +89,41 @@ function renderList(bucks) {
     a.appendChild(el('span', null, what(b)));
     a.appendChild(el('span', null, b.visits
       ? plural(b.visits, 'visit') + ' on ' + plural(b.cameras, 'camera')
-      : 'no confirmed sightings'));
+      : 'no sightings'));
     if (b.visits) a.appendChild(el('span', null, 'last seen ' + date(b.lastSeen) + ' at ' + b.lastCamera));
     list.appendChild(a);
   }
-  main.replaceChildren(compareLink('', 'Compare two deer side by side'), list);
+  main.replaceChildren(list, compareLink('', 'Compare two deer side by side'));
+  suggest();
+}
+
+/** The app's own suggestion, with the answer one tap away. Leaving it changes nothing. */
+async function suggest(says) {
+  const turnOf = turn, D = await api('GET', '/api/compare').catch(() => null);
+  if (!D || turn !== turnOf) return;
+  const was = document.getElementById('suggest'), p = D.likely[0], find = id => D.items.find(x => x.id === id);
+  if (!p) { if (was) was.replaceWith(Object.assign(card('That is all of them'), { id: 'suggest' })); return; }
+  const a = find(p.a), b = find(p.b), c = card('Could these be the same buck?'); c.id = 'suggest';
+  if (says) c.appendChild(el('p', 'note', says));
+  c.appendChild(el('p', 'near', p.why));
+  const two = el('div', 'two');
+  for (const x of [a, b]) {
+    const f = x.frames[x.first], fig = el('a', 'crop'), box = el('span', 'shot'), img = el('img'); fig.href = '/compare#pair=' + p.a + '-' + p.b; img.alt = 'Buck at ' + x.camera; img.src = f.file;
+    img.onload = () => { box.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight; if (!f.box) return; const [l, t, r, d] = f.box, k = Math.min(6, 0.85 * Math.min(img.naturalWidth / (r - l), img.naturalHeight / (d - t)));
+      const at = (mid, full) => Math.max(0, Math.min(100, (mid / full - 0.5 / k) / (1 - 1 / k) * 100)); if (k > 1.05) { img.style.transformOrigin = at((l + r) / 2, img.naturalWidth) + '% ' + at((t + d) / 2, img.naturalHeight) + '%'; img.style.transform = 'scale(' + k + ')'; } };
+    box.appendChild(img); fig.append(box, el('span', 'cap', (x.name ? x.name + ', ' : '') + x.camera + ', ' + date(x.at))); two.appendChild(fig);
+  }
+  c.appendChild(two);
+  const row = el('div', 'row');
+  const btn = (text, same) => { const k = el('button', 'editor' + (same ? ' primary' : ''), text); k.type = 'button'; k.onclick = async () => {
+    for (const q of row.querySelectorAll('button')) q.disabled = true;
+    try { const r = await api('POST', '/api/compare', { a: p.a, b: p.b, same }); await suggest(r.says); } catch (err) { c.appendChild(el('p', 'note bad', 'Not saved: ' + err.message)); } }; row.appendChild(k); };
+  // Two names already: which one stays is asked on the full page.
+  if (!(a.buckId && b.buckId)) btn('Same buck', true);
+  btn('Different', false);
+  const more = el('a', 'cmp', 'Look closer'); more.href = '/compare#pair=' + p.a + '-' + p.b; row.appendChild(more); c.appendChild(row);
+  c.appendChild(el('p', 'note', 'You can leave this. Nothing is joined unless you say so.'));
+  if (was) was.replaceWith(c); else main.prepend(c);
 }
 function compareLink(hash, text) { const a = el('a', 'cmp', text); a.href = '/compare' + hash; return a; }
 
@@ -229,7 +260,7 @@ function aboutCard(b) {
     cell('Last seen', date(b.lastSeen));
     c.appendChild(g);
   } else {
-    c.appendChild(el('p', 'note', 'No confirmed sightings. Pick this deer on a visit in Review.'));
+    c.appendChild(el('p', 'note', 'No sightings. Pick this deer on a visit in Review.'));
   }
 
   const form = el('form');
@@ -314,7 +345,7 @@ function conditions(s) {
 }
 
 function historyCard(b) {
-  const c = card('Every confirmed visit');
+  const c = card('Every visit');
   let moved = false;
   const list = el('ol', 'log');
   for (const s of b.sightings) {
@@ -401,6 +432,9 @@ ${headMeta}
   .times { list-style: none; margin: 12px 0 0; padding: 0; } .times a { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 16px; }
   .times i { grid-column: 1 / -1; font-style: normal; color: var(--muted); font-size: 14px; } .times span { font-weight: 650; } .times .ok { color: var(--accent); } .times .warn { color: var(--muted); }
   .near { margin: 0 0 8px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; } .crop { color: inherit; text-decoration: none; min-width: 0; }
+  .shot { display: block; overflow: hidden; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; } .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .crop .cap { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
   .cmp { align-self: flex-start; display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); margin-bottom: 4px; }
   .star { margin: 0 0 0 auto; align-self: flex-start; min-width: 44px; padding: 6px; font-size: 20px; line-height: 1; } .star[aria-pressed=true] { color: #b07a00; }
   .buck { display: flex; flex-direction: column; color: var(--ink); }

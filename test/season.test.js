@@ -231,11 +231,12 @@ test('new photos, a low battery and a deer back after a week are each said', () 
   const { db, shoot } = season();
   const b = upsertBuck(db, '8-Point #1', null, { points: 8 });
   shoot('busy', 20, { buckId: b.id }); shoot('busy', 2, { buckId: b.id }, '22:30');
+  shoot('busy', 1, { source: 'camera-ai', confirmed: false }, '20:00');
   groupVisits(db);
   db.prepare("UPDATE cameras SET battery = 15 WHERE name = 'Oak flat'").run();
   const titles = updateAlerts(db, { now: NOW }).map(a => a.title).join('|');
   assert.match(titles, /Oak flat is low on battery/);
-  assert.match(titles, /14 visits to review/);
+  assert.match(titles, /(^|\|)1 visit without a tag/);
   assert.match(titles, /8-Point #1 is back/);
 });
 

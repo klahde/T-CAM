@@ -285,7 +285,7 @@ function stand(s, i, data) {
   group('Forecast, ground and walk-in', 'forecast');
   group('Your own cameras and sits', 'yours');
   inner.appendChild(el('h3', null, 'Named bucks near here, last 30 days'));
-  if (!s.bucks.length) inner.appendChild(el('p', 'note', 'None in your confirmed tags.'));
+  if (!s.bucks.length) inner.appendChild(el('p', 'note', 'None tagged.'));
   else {
     const ul = el('ul', 'reasons');
     for (const b of s.bucks) {

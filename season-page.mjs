@@ -39,7 +39,7 @@ function draw() {
   if (r.big.length) {
     const c = card('Biggest days');
     c.append(bars(r.big.map(d => [md(d.day), d.visits, plural(d.visits, 'visit') + (d.bucks ? ', ' + plural(d.bucks, 'buck') : '') + (d.working ? ', ' + plural(d.working, 'camera') + ' working' : '')])),
-      el('p', 'note', 'Visits you tagged. The same deer coming back counts again.'));
+      el('p', 'note', 'Tagged visits. The same deer coming back counts again.'));
     parts.push(c);
   }
   const more = [];

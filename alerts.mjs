@@ -11,7 +11,8 @@ import { fact, saveFact } from './history.mjs';
 import { allCameras, allDeer } from './db.mjs';
 import { sightings, camerasFor, watchedHours } from './patterns.mjs';
 import { sunTimes } from './evidence.mjs';
-import { VENDOR_SPECIES } from './db.mjs';
+import { VENDOR_SPECIES, WAITING } from './db.mjs';
+import { likelyPairs } from './compare.mjs';
 import { solarMidday } from './estimate.mjs';
 import { dayOf } from './camera-days.mjs';
 import { WISCONSIN_DEER } from './legal-light.mjs';
@@ -70,7 +71,7 @@ export function pickLine(p) {
 
 /** What can be turned off, and what it is called. Backups and a failed sync cannot. */
 export const KINDS = {
-  camera: 'Camera trouble', review: 'Photos to review', daylight: 'A deer you know in hunting light',
+  camera: 'Camera trouble', review: 'Photos the app could not sort', match: 'Two photos may be the same buck', daylight: 'A deer you know in hunting light',
   deer: 'A deer you know comes back', busy: 'A camera gets busy', pick: "The day's pick, in season",
   sit: 'A good sit coming up', spots: 'New spot ideas',
 };
@@ -140,12 +141,14 @@ export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFai
     }
   }
 
-  const unseen = db.prepare('SELECT COUNT(*) n, MAX(id) top FROM visits WHERE reviewed_at IS NULL').get();
-  const tagged = unseen.n - db.prepare(`SELECT COUNT(*) n FROM visits v WHERE reviewed_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).get().n;
-  if (unseen.n) say(`review:${unseen.top}`, 'review', `${unseen.n} ${unseen.n === 1 ? 'visit' : 'visits'} to review`, 
-    tagged >= unseen.n ? 'All have your tags and only need finishing.'
-      : tagged ? `${tagged} already have your tags and only need finishing.` : 'New photos are waiting to be tagged.', '/review');
+  // Only what the app could not sort by itself.
+  const unseen = db.prepare(`SELECT COUNT(*) n, MAX(v.id) top FROM visits v WHERE ${WAITING}`).get();
+  if (unseen.n) say(`review:${unseen.top}`, 'review', `${unseen.n} ${unseen.n === 1 ? 'visit' : 'visits'} without a tag`, 'The app did not sort these by itself.', '/review');
+
+  const pair = likelyPairs(db)[0];
+  if (pair && now - Date.parse(pair.newest) < 14 * DAY) {
+    say(`match:${pair.a}-${pair.b}`, 'match', 'These may be the same buck', pair.why + ' See them side by side.', `/compare#pair=${pair.a}-${pair.b}`);
+  }
 
   const cams = camerasFor(db), visits = deerVisits(db);
   for (const c of cams) {

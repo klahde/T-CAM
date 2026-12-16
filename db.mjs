@@ -953,6 +953,25 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 27,
+    name: 'what the app saw in each photo, and the visits it tagged itself',
+    up: db => {
+      db.exec(`
+        CREATE TABLE photo_looks (
+          photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+          look TEXT NOT NULL, seen TEXT, reads BLOB, error TEXT, at TEXT NOT NULL
+        );
+        CREATE TABLE auto_visits (
+          visit_id INTEGER PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,
+          why TEXT, off INTEGER NOT NULL DEFAULT 0 CHECK (off IN (0, 1)), at TEXT NOT NULL
+        );
+      `);
+      // Fingerprints came from a browser, which shrinks a photo its own way. The app
+      // now makes them all, so the old ones go rather than be compared with the new.
+      db.exec('UPDATE photos SET phash = NULL;');
+    },
+  },
 ];
 
 export const STAND_TYPES = ['stand', 'tripod', 'ground-blind', 'box-blind', 'saddle', 'other'];
@@ -2171,18 +2190,20 @@ export function visitById(db, id) {
  * `unreviewed` is the working mode: it is the queue of what you have not looked
  * at yet, which is the whole point of the screen.
  */
-export function allVisits(db, { unreviewed = false, unsorted = false, limit = 200, cameraId = null } = {}) {
+export function allVisits(db, { unreviewed = false, unsorted = false, waiting = false, limit = 200, cameraId = null } = {}) {
   const where = [];
   const args = [];
   if (unsorted) where.push(`EXISTS (SELECT 1 FROM detections d JOIN photos p ON p.id = d.photo_id
     WHERE p.visit_id = v.id AND d.species = 'deer' AND d.confirmed = 1 AND d.sex IS NULL)`);
   if (unreviewed) where.push('v.reviewed_at IS NULL');
+  if (waiting) where.push(WAITING);
   if (cameraId) { where.push('v.camera_id = ?'); args.push(cameraId); }
   const rows = db.prepare(`
-    SELECT v.*, c.name AS camera_name, c.lat AS camera_lat, c.lng AS camera_lng
+    SELECT v.*, c.name AS camera_name, c.lat AS camera_lat, c.lng AS camera_lng,
+      (SELECT why FROM auto_visits a WHERE a.visit_id = v.id AND a.off = 0) AS auto
     FROM visits v JOIN cameras c ON c.id = v.camera_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY v.started_at DESC
+    ORDER BY ${unreviewed ? `(${WAITING}) DESC, ` : ''}v.started_at DESC
     LIMIT ?
   `).all(...args, limit);
   return rows.map(visitRow);
@@ -2222,6 +2243,24 @@ export function recentReviewActions(db, limit = 100) {
     JOIN cameras c ON c.id = v.camera_id
     ORDER BY a.id DESC LIMIT ?
   `).all(Math.max(1, Math.min(500, Number(limit) || 100)));
+}
+
+/**
+ * A visit still waiting for somebody: nobody has reviewed it, nothing is tagged on it,
+ * and the app has not sorted it by itself. `v` is the visits row.
+ */
+export const WAITING = `v.reviewed_at IS NULL AND NOT EXISTS (SELECT 1 FROM auto_visits a WHERE a.visit_id = v.id AND a.off = 0)
+  AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.confirmed = 1)`;
+
+/** You changed something on this visit, so the app stops tagging it. */
+export const stepBack = (db, visitId) => {
+  if (visitId !== null && visitId !== undefined) db.prepare('INSERT INTO auto_visits (visit_id, off, at) VALUES (?, 1, ?) ON CONFLICT (visit_id) DO UPDATE SET off = 1').run(visitId, nowIso());
+};
+/** You spoke for the whole visit: the app's tags become yours if you agree, and go if you do not. */
+export function handsOff(db, visitId, { agree = false } = {}) {
+  const its = `source = 'assist' AND photo_id IN (SELECT id FROM photos WHERE visit_id = ?)`;
+  db.prepare(agree ? `UPDATE detections SET source = 'manual' WHERE ${its}` : `DELETE FROM detections WHERE ${its}`).run(visitId);
+  stepBack(db, visitId);
 }
 
 /** Mark a visit looked at. Passing reviewed:false puts it back in the queue. */
@@ -2330,6 +2369,11 @@ export function updateDetection(db, id, patch = {}) {
     UPDATE detections SET species = ?, count = ?, buck_id = ?, sex = ?, points = ?, confirmed = ?, notes = ?
     WHERE id = ?
   `).run(next.species, next.count, next.buckId, next.sex, next.points, next.confirmed, next.notes, id);
+  // The app's own tag, changed by a person, is that person's from here on.
+  if (row.source === 'assist') {
+    db.prepare(`UPDATE detections SET source = 'manual' WHERE id = ?`).run(id);
+    stepBack(db, db.prepare('SELECT visit_id FROM photos WHERE id = ?').get(row.photo_id)?.visit_id);
+  }
   return db.prepare('SELECT * FROM detections WHERE id = ?').get(id);
 }
 
