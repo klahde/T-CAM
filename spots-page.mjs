@@ -36,6 +36,7 @@ function spot(s, i) {
     row.replaceWith(form); box.select();
   };
   no.onclick = () => answer('no');
+  yes.classList.add('editor'); no.classList.add('editor');
   row.append(see, yes, no, said);
   c.appendChild(row);
   return c;

@@ -230,6 +230,7 @@ const ${globalName} = (function () {
           break;                      // offline: keep the queue as it is
         }
         if (res.ok) sent++;
+        else if (res.status === 403) break;   // not allowed is about who is asking, not about the sit
         else if (res.status >= 400 && res.status < 500) rejected++;
         else break;                   // a server error: worth retrying later
         list = list.slice(1);
@@ -446,7 +447,8 @@ const ${globalName} = (function () {
         if (res.ok) {
           sent++;
           try { saved.push(await res.json()); } catch (err) { /* the save counted */ }
-        } else if (res.status >= 400 && res.status < 500) rejected++;
+        } else if (res.status === 403) break;
+        else if (res.status >= 400 && res.status < 500) rejected++;
         else break;
         q = q.slice(1);
         write(QUEUE, q);

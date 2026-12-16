@@ -66,6 +66,7 @@ import { individualsFor } from './individuals.mjs';
 import { groundsFrom, describeGround, resolveHomeGround } from './grounds.mjs';
 import { windsForStand } from './coverage.mjs';
 import { dayPlan } from './day-blocks.mjs';
+import { FORWARDED, isVisitor, OWNER_PAGES, VIEW_ONLY, forVisitor } from './visitors.mjs';
 import { WEAPONS, weaponFor, rifleWeek } from './hunt-season.mjs';
 import { calibration, windAccuracy, standPerformance, summary as sitSummary } from './sit-journal.mjs';
 import { buildTrack, compareToRoute } from './track.mjs';
@@ -363,6 +364,7 @@ export async function forecastFor(db, { lat, lng, fetchImpl, now = Date.now() } 
 }
 
 const send = (res, code, type, body) => {
+  if (res.visitor && type.startsWith('text/html')) body = forVisitor(body);
   res.writeHead(code, {
     'content-type': type,
     // Nothing here should be cached: the whole point is that a tag saved a
@@ -786,6 +788,12 @@ export function createServer({ out = OPT.out } = {}) {
     catch { return sendJson(res, 400, { error: 'that address does not make sense' }); }
     const refused = whyRefused(req, url);
     if (refused) return sendJson(res, 403, { error: refused });
+    // Here, before any route, so a route added later is covered without being told.
+    res.visitor = isVisitor(req, out);
+    if (res.visitor) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 403, { error: VIEW_ONLY });
+      if (OWNER_PAGES.includes(url.pathname)) { res.writeHead(302, { location: '/', 'cache-control': 'no-store' }); return res.end(); }
+    }
     try {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
         const s = await buildState(db, out);
@@ -2295,7 +2303,7 @@ export function createServer({ out = OPT.out } = {}) {
         const stale = isStale(BUILD, SOURCE_DIR);
         return sendJson(res, 200, {
           ok: true,
-          out,
+          ...(res.visitor ? { viewOnly: true } : { out }),
           build: {
             commit: BUILD.commit,
             branch: BUILD.branch,
@@ -2326,8 +2334,6 @@ export function createServer({ out = OPT.out } = {}) {
   return server;
 }
 
-/** Set by anything that passes a request on, so it did not start on this computer. */
-const FORWARDED = ['x-forwarded-for', 'forwarded', 'tailscale-user-login'];
 const LOCAL_NAME = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
 /**

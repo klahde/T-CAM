@@ -92,6 +92,8 @@ function gap(min) {
 }
 const far = m => (m < 400 ? Math.round(m * 1.09361) + ' yd' : (m / 1609.344).toFixed(1) + ' mi');
 
+const VISITOR = document.documentElement.classList.contains('visitor');
+
 function renderBuck(b) {
   document.title = b.name + ' — TrailCam';
   const parts = [back(), aboutCard(b)];
@@ -106,6 +108,7 @@ function pointsRow(b) {
   sel.appendChild(new Option('not counted', ''));
   for (let n = 1; n <= 40; n++) sel.appendChild(new Option(String(n), String(n)));
   sel.value = b.points ? String(b.points) : '';
+  sel.disabled = VISITOR;
   sel.onchange = async () => {
     try { b.points = (await api('PATCH', '/api/bucks/' + b.id, { points: sel.value ? Number(sel.value) : null })).points; said.textContent = ' Saved.'; }
     catch (err) { said.textContent = ' Not saved: ' + err.message; }
@@ -128,7 +131,7 @@ function weatherCard(b) {
 function nameRow(b) {
   const row = el('div', 'namerow');
   const show = focus => {
-    const go = el('button', null, 'Rename');
+    const go = el('button', 'editor', 'Rename');
     go.type = 'button';
     go.onclick = edit;
     row.replaceChildren(el('h1', null, b.name), go);
@@ -194,7 +197,8 @@ function aboutCard(b) {
   const box = el('textarea');
   box.id = 'notes'; box.rows = 2; box.value = b.notes || '';
   box.placeholder = 'Antlers, scars, anything that tells this deer apart';
-  const save = el('button', null, 'Save notes');
+  const save = el('button', 'editor', 'Save notes');
+  box.readOnly = VISITOR;
   save.type = 'submit';
   const said = el('span', 'note');
   said.setAttribute('role', 'status');

@@ -869,17 +869,17 @@ export const mapMarkup = String.raw`
       <button class="tt-root" id="ttRoot" type="button">Tools</button>
       <div class="tt-body">
         <div class="tt-group">
-          <button class="tt-head" type="button">Stands</button>
+          <button class="tt-head editor" type="button">Stands</button>
           <div class="tt-kids">
-            <button id="addStand" type="button">+ Add stand</button>
+            <button id="addStand" class="editor" type="button">+ Add stand</button>
           </div>
         </div>
         <div class="tt-group">
-          <button class="tt-head" type="button">Scouting</button>
+          <button class="tt-head editor" type="button">Scouting</button>
           <div class="tt-kids">
-            <button id="markBtn" type="button">+ Mark sign</button>
-            <button id="routeBtn" type="button">+ Walk-in route</button>
-            <button id="fieldBtn" type="button">+ Crop field</button>
+            <button id="markBtn" class="editor" type="button">+ Mark sign</button>
+            <button id="routeBtn" class="editor" type="button">+ Walk-in route</button>
+            <button id="fieldBtn" class="editor" type="button">+ Crop field</button>
           </div>
         </div>
         <div class="tt-group">
@@ -894,7 +894,7 @@ export const mapMarkup = String.raw`
             <button id="heatBtn" type="button">Deer activity</button>
           </div>
         </div>
-        <div class="tt-leaf"><button id="offlineBtn" type="button">Save offline</button></div>
+        <div class="tt-leaf editor"><button id="offlineBtn" type="button">Save offline</button></div>
       </div>
     </div>
     <div id="heatbar" hidden>
@@ -1438,13 +1438,27 @@ if (!D.live) {
   markBtn.style.cursor = 'not-allowed';
 }
 
+// The same form shows a visitor what is written down, with nothing in it to press
+// but Close. Run once the caller has finished building it.
+const VISITOR = !!(document.documentElement && document.documentElement.className === 'visitor');
+function lockForm(form) {
+  if (!VISITOR) return;
+  Promise.resolve().then(() => {
+    form.querySelectorAll('input, select, textarea').forEach(x => { x.disabled = true; });
+    form.querySelectorAll('button').forEach(b => {
+      if (b.textContent === 'Cancel') b.textContent = 'Close'; else b.classList.add('editor');
+    });
+  });
+}
+
 function openMarkerForm(marker) {
   // Shares the stand form's class and its place on the map, so opening one
   // has to put the other away properly rather than just deleting the node.
   closeStandForm();
   const isNew = !marker.id;
   const form = el('div', 'standform');
-  form.appendChild(el('h3', null, isNew ? 'Mark sign' : 'Edit sign'));
+  lockForm(form);
+  form.appendChild(el('h3', null, VISITOR ? 'Sign' : isNew ? 'Mark sign' : 'Edit sign'));
 
   const kind = document.createElement('select');
   for (const [value, label] of Object.entries(
@@ -1725,7 +1739,8 @@ function openFieldForm(field) {
   closeStandForm();
   const isNew = !field.id;
   const form = el('div', 'standform');
-  form.appendChild(el('h3', null, isNew ? 'Crop field' : 'Edit field'));
+  lockForm(form);
+  form.appendChild(el('h3', null, isNew || VISITOR ? 'Crop field' : 'Edit field'));
 
   const crop = document.createElement('select');
   for (const k of CROP_KINDS) {
@@ -2003,7 +2018,8 @@ function openRouteForm(points, existing) {
   closeStandForm();
   const isNew = !existing;
   const form = el('div', 'standform');
-  form.appendChild(el('h3', null, isNew ? 'Walk-in route' : 'Edit route'));
+  lockForm(form);
+  form.appendChild(el('h3', null, isNew || VISITOR ? 'Walk-in route' : 'Edit route'));
 
   const name = document.createElement('input');
   name.placeholder = 'From the gate';
@@ -2803,7 +2819,7 @@ function showWalkCard(s, fromLabel) {
 
   const pick = el('div', 'pick');
   const keep = document.createElement('button');
-  keep.className = 'primary';
+  keep.className = 'primary editor';
   keep.textContent = 'Save as route';
   keep.onclick = async ev => {
     ev.stopPropagation();
@@ -3323,7 +3339,7 @@ function showStandReport(s) {
   const btns = el('div', 'btns');
   if (D.live) {
     const edit = document.createElement('button');
-    edit.type = 'button'; edit.className = 'primary'; edit.textContent = 'Edit stand';
+    edit.type = 'button'; edit.className = 'primary editor'; edit.textContent = 'Edit stand';
     edit.onclick = () => { closeSelPanel(); openStandForm(s); };
     btns.appendChild(edit);
     const walk = document.createElement('button');
@@ -3468,7 +3484,7 @@ function showCameraPanel(c) {
   // the first, and the reach is half of what makes a photograph mean anything
   // for a particular stand.
   const point = document.createElement('button');
-  point.type = 'button';
+  point.type = 'button'; point.className = 'editor';
   point.textContent = c.view ? 'Move the facing' : 'Set facing';
   point.onclick = () => {
     clearMapModes('facing');
@@ -3483,14 +3499,14 @@ function showCameraPanel(c) {
   // twenty metres from where the camera is bolted. Everything measured from a
   // camera inherits that error, so correcting it has to be possible.
   const place = document.createElement('button');
-  place.type = 'button';
+  place.type = 'button'; place.className = 'editor';
   place.textContent = c.placed ? 'Move the pin' : Number.isFinite(c.lat) ? 'Correct the pin' : 'Set the pin';
   place.onclick = () => armPlacement(c, 'Click where ' + c.name + ' actually is.');
   btns.appendChild(place);
 
   if (c.placed) {
     const undo = document.createElement('button');
-    undo.type = 'button'; undo.textContent = c.placed.fromFix === null ? 'Remove the pin' : 'Use the GPS fix';
+    undo.type = 'button'; undo.className = 'editor'; undo.textContent = c.placed.fromFix === null ? 'Remove the pin' : 'Use the GPS fix';
     // Reachable on purpose, like Clear facing: a camera that has since been
     // moved makes yesterday's correction the wrong answer, and removing it is
     // the only honest fix.
@@ -3500,6 +3516,7 @@ function showCameraPanel(c) {
 
   if (c.view) {
     const wide = document.createElement('select');
+    wide.className = 'editor';
     wide.setAttribute('aria-label', 'How wide ' + c.name + ' sees');
     const now = Math.round((c.view.spread || 21) * 2);
     for (const w of [...new Set([now, 30, 42, 55, 70, 90, 120])].sort((a, b) => a - b)) wide.appendChild(new Option('sees ' + w + '\u00b0 wide', String(w)));
@@ -3507,7 +3524,7 @@ function showCameraPanel(c) {
     wide.onchange = () => setCameraFacing(c.id, { to: c.view.to, spread: Number(wide.value) / 2 });
     btns.appendChild(wide);
     const clr = document.createElement('button');
-    clr.type = 'button'; clr.textContent = 'Clear facing';
+    clr.type = 'button'; clr.className = 'editor'; clr.textContent = 'Clear facing';
     // Reachable on purpose. A bearing recorded before the camera was moved is
     // worse than none, and removing it is the only honest correction.
     clr.onclick = () => setCameraFacing(c.id, null);
@@ -5173,7 +5190,7 @@ function rebuildGrounds() {
   const current = GROUND_LIST.findIndex(g => groundKey(g) === groundChoice);
   // Naming is offered for the ground on screen, once it has no name yet — and
   // only where saving is possible at all (the static file cannot).
-  if (D.live && current >= 0 && !GROUND_LIST[current].name) opt('name', '✎ Name this ground…');
+  if (D.live && !VISITOR && current >= 0 && !GROUND_LIST[current].name) opt('name', '✎ Name this ground…');
   groundSel.value = current >= 0 ? 'g' + current : 'all';
 }
 

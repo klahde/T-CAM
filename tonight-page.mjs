@@ -180,7 +180,9 @@ function render() {
   const others = othersCard(sit);
   if (others) parts.push(others);
   parts.push(trackCard(sit));
-  parts.push(logCard(sit));
+  const log = logCard(sit);
+  log.classList.add('editor');
+  parts.push(log);
   const better = betterDayCard();
   if (better) parts.push(better);
   // Only when it is a DIFFERENT sit. When the next one up is also the best one
@@ -654,6 +656,7 @@ function betterDayCard() {
 // should be attached to are on this page and nowhere else.
 function trackCard(sit) {
   const c = card('The walk in, recorded');
+  c.classList.add('editor');
   if (!TRACKER.supported()) {
     c.appendChild(el('div', 'note', 'This browser has no GPS, so a walk cannot be recorded here.'));
     return c;

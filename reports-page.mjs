@@ -37,7 +37,7 @@ function alertsCard(a) {
     t.append(name, el('div', 'note', x.body || ''));
     li.appendChild(t);
     if (!done) {
-      const b = el('button', null, 'Got it'); b.type = 'button';
+      const b = el('button', 'editor', 'Got it'); b.type = 'button';
       b.setAttribute('aria-label', 'Got it: ' + x.title);
       b.onclick = async () => { b.disabled = true; try { await api('POST', '/api/alerts/seen', { id: x.id }); route(); } catch (err) { b.disabled = false; b.textContent = 'Try again'; } };
       li.appendChild(b);

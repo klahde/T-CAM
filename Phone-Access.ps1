@@ -6,6 +6,9 @@
 # It uses Tailscale, a private network made of your own devices. Only devices
 # signed in to your Tailscale account can open the address. TrailCam itself still
 # answers nobody but this computer; Tailscale passes your phone's requests in.
+#
+# Only your own Tailscale login can change anything. If you share this computer
+# with someone, they can look and not touch.
 # Nothing is opened on your router, and this never uses Tailscale's public
 # "Funnel" option.
 #
@@ -54,6 +57,11 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -
     -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited) `
     -Description 'Runs TrailCam so your own phone can reach it through Tailscale.' | Out-Null
 Start-ScheduledTask -TaskName $taskName
+
+# Whose changes are taken. Kept beside the photos, never in the code.
+$login = $state.User.([string]$state.Self.UserID).LoginName
+$data = Join-Path $PSScriptRoot 'spypoint-data'
+if ($login -and (Test-Path -LiteralPath $data)) { Set-Content -LiteralPath (Join-Path $data 'owner.txt') -Value $login -Encoding ASCII }
 
 # The first time, Tailscale may print a link here for turning on secure addresses.
 & $tailscale serve --bg $Port

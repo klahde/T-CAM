@@ -283,6 +283,13 @@ from then on starts by itself when you sign in to Windows. `-Remove` undoes both
 The computer has to be on and awake. Its name, not its address or anything in
 TrailCam, goes on a public list of certificates, as with any `https` site.
 
+**Letting someone else look.** Share this computer with them from Tailscale's
+Machines page; they accept with their own free account and open the same address.
+They see everything, exact locations included, and can change nothing: only the
+login that ran `Phone-Access.ps1` (kept in `spypoint-data/owner.txt`) can. Before
+the first invitation, limit shared users to port 443 in Tailscale's access rules, or
+they can try every other port on the computer too.
+
 The server answers only to this computer's own names and to a `.ts.net` one, and
 takes changes only from its own pages. SD cards can be loaded only at the
 computer, never through the phone address.

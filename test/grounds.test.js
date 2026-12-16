@@ -189,7 +189,7 @@ test('the served page carries the switcher, and the script drives it', async t =
   assert.match(mapScript, /trailcam\.ground/, 'the chosen ground is remembered');
   assert.match(mapScript, /GROUND_LIST\.length < 2\) \{ groundSel\.hidden = true/,
     'one ground is not a choice — the control hides');
-  assert.match(mapScript, /D\.live && current >= 0 && !GROUND_LIST\[current\]\.name/,
+  assert.match(mapScript, /D\.live && !VISITOR && current >= 0 && !GROUND_LIST\[current\]\.name/,
     'naming is offered only where saving is possible and only for unnamed ground');
 
   // The phone placement. position: fixed inside the top bar pins to the BAR,

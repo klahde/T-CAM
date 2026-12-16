@@ -239,7 +239,7 @@ function logCard(sits) {
     if (s.notes) r.appendChild(el('div', 'notes', s.notes));
 
     const del = document.createElement('button');
-    del.className = 'del';
+    del.className = 'del editor';
     del.textContent = 'Delete';
     del.onclick = async () => {
       del.disabled = true;

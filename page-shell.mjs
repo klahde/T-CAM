@@ -48,6 +48,10 @@ export const shellStyles = `
   .pgnav a, .tabbar a { color: var(--accent); text-decoration: none; }
   .pgnav a[aria-current] { color: var(--ink); font-weight: 650; }
   .tabbar { display: none; }
+  /* Someone the owner shared this with: they see it all and can change none of it. */
+  .visitor .editor, .visitor .pgnav [href="/review"], .visitor .tabbar [href="/review"], .visitor [href="/import"] { display: none !important; }
+  .visitor body > header > b::after, .visitor #topbar h1::after { content: 'View only'; margin-left: 8px; padding: 0 8px; border: 1px solid currentColor;
+           border-radius: 999px; font: 600 11px/1.4 ui-sans-serif, system-ui, sans-serif; vertical-align: middle; white-space: nowrap; opacity: .8; }
   .count { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 9px; text-align: center;
            background: #b3352b; color: #fff; font: 700 11px/16px ui-sans-serif, system-ui, sans-serif; }
   html { -webkit-text-size-adjust: 100%; }
