@@ -244,6 +244,12 @@ Node's built-in `http` module, so still no dependencies. It binds to
 explicitly pass `--host 0.0.0.0`, which is a deliberate choice because it
 exposes your camera locations to anything else on that network.
 
+### Alerts and sending a report
+
+Reports has a switch for each kind of alert. **Send this report to someone** makes
+a one-page copy with no locations, photos, notes, sits or weather in it. Camera
+and deer names are left out unless you tick them.
+
 ### Backups
 
 Make a folder called `TrailCam Backup` at the top of another drive. After every

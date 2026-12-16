@@ -66,6 +66,7 @@ import { individualsFor } from './individuals.mjs';
 import { groundsFrom, describeGround, resolveHomeGround } from './grounds.mjs';
 import { windsForStand } from './coverage.mjs';
 import { dayPlan } from './day-blocks.mjs';
+import { shareReport, shareName } from './share-report.mjs';
 import { FORWARDED, isVisitor, OWNER_PAGES, VIEW_ONLY, forVisitor } from './visitors.mjs';
 import { WEAPONS, weaponFor, rifleWeek } from './hunt-season.mjs';
 import { calibration, windAccuracy, standPerformance, summary as sitSummary } from './sit-journal.mjs';
@@ -90,7 +91,7 @@ import { reportsHtml } from './reports-page.mjs';
 import { spotsHtml } from './spots-page.mjs';
 import { report } from './reports.mjs';
 import { suggestSpots } from './spots.mjs';
-import { dailyPick, pickLine, listAlerts, markSeen } from './alerts.mjs';
+import { dailyPick, pickLine, listAlerts, markSeen, kindsFor, setKind } from './alerts.mjs';
 import { findCards, scanCard, whoseCard, planImport, runImport } from './card-import.mjs';
 import { buckList, buckProfile, updateBuck } from './bucks.mjs';
 import { buckLately, bestTimes, timesNote } from './buck-hunt.mjs';
@@ -1787,9 +1788,22 @@ export function createServer({ out = OPT.out } = {}) {
           return sendJson(res, 200, { ...report(db, { range: url.searchParams.get('range') || 'week', end }), end, today });
         } catch (err) { return sendJson(res, 400, { error: err.message }); }
       }
+      // What may leave the house is decided in share-report.mjs, not by the page.
+      if (req.method === 'GET' && url.pathname === '/api/reports/share') {
+        const q = url.searchParams;
+        try {
+          const r = report(db, { range: q.get('range') || 'week', end: q.get('end') });
+          return sendJson(res, 200, { name: shareName(r), html: shareReport(r, { cameras: q.get('cameras') === '1', deer: q.get('deer') === '1' }) });
+        } catch (err) { return sendJson(res, 400, { error: err.message }); }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/alerts/kinds') {
+        const b = await readJson(req);
+        try { return sendJson(res, 200, { kinds: setKind(db, String(b.kind), b.on === true) }); }
+        catch (err) { return sendJson(res, 400, { error: err.message }); }
+      }
       if (req.method === 'GET' && url.pathname === '/api/alerts') {
         const alerts = listAlerts(db);
-        return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length, backups: fact(db, 'backups') });
+        return sendJson(res, 200, { alerts, unseen: alerts.filter(a => !a.seen_at).length, kinds: kindsFor(db), backups: fact(db, 'backups') });
       }
       if (req.method === 'POST' && url.pathname === '/api/alerts/seen') {
         const b = await readJson(req);

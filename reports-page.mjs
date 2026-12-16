@@ -52,6 +52,21 @@ function alertsCard(a) {
     for (const x of old) l.appendChild(row(x, true));
     d.appendChild(l); c.appendChild(d);
   }
+  const which = el('details', 'editor'), said = el('p', 'note');
+  said.setAttribute('role', 'status');
+  which.appendChild(el('summary', 'note', 'Choose what to be told about'));
+  for (const k of a.kinds) {
+    const l = el('label', 'tick'), b = el('input'); b.type = 'checkbox'; b.checked = k.on;
+    b.onchange = async () => {
+      b.disabled = true;
+      try { await api('POST', '/api/alerts/kinds', { kind: k.key, on: b.checked }); said.textContent = b.checked ? 'On. It starts with the next sync.' : 'Off.'; }
+      catch (err) { b.checked = !b.checked; said.textContent = 'Not saved: ' + err.message; }
+      b.disabled = false;
+    };
+    l.append(b, k.label); which.appendChild(l);
+  }
+  which.append(said, el('p', 'note', 'Backups and a failed sync are always reported.'));
+  c.appendChild(which);
   const kept = Object.entries(a.backups || {}).filter(x => x[1].at).map(x => x[0] + ' on ' + new Date(x[1].at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
   c.appendChild(el('p', 'note', kept.length ? 'Last backed up to ' + kept.join(', and to ') + '.' : 'Not backed up yet. Make a folder called TrailCam Backup at the top of another drive and the daily sync will use it.'));
   return c;
@@ -81,6 +96,34 @@ function nav(r) {
   const print = el('button', null, 'Print'); print.type = 'button'; print.onclick = () => window.print();
   chips.appendChild(print);
   c.append(chips, el('h1', null, r.range === 'season' ? r.from.slice(0, 4) + ' season' : md(r.from) + ' to ' + md(r.to)));
+  return c;
+}
+
+/** A copy for someone else. Made ready before the press, as a phone only shares at once. */
+function shareCard(r) {
+  const c = card('Send this report to someone'), ticks = {}, go = el('button', 'primary', 'Get the copy'), said = el('p', 'note');
+  c.classList.add('editor'); go.type = 'button'; said.setAttribute('role', 'status');
+  c.appendChild(el('p', 'note', 'The copy never has locations, photos, notes, sits or weather in it. Nothing is sent until you choose who gets it.'));
+  let file = null, ask = 0;
+  const ready = async () => {
+    const mine = ++ask; file = null; go.disabled = true; said.textContent = '';
+    try {
+      const got = await api('GET', '/api/reports/share?' + new URLSearchParams({ range: r.range, end: r.end, cameras: ticks.cameras.checked ? '1' : '0', deer: ticks.deer.checked ? '1' : '0' }));
+      if (mine === ask) { file = new File([got.html], got.name, { type: 'text/html' }); go.disabled = false; }
+    } catch (err) { if (mine === ask) said.textContent = 'Could not make the copy: ' + err.message; }
+  };
+  for (const [k, text] of [['cameras', 'Include camera names'], ['deer', 'Include names of deer']]) {
+    const l = el('label', 'tick'), b = ticks[k] = el('input'); b.type = 'checkbox'; b.onchange = ready; l.append(b, text); c.appendChild(l);
+  }
+  go.onclick = async () => {
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; }
+    }
+    const a = el('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    said.textContent = 'Saved as ' + file.name + ' in your downloads.';
+  };
+  c.append(go, said); ready();
   return c;
 }
 
@@ -133,6 +176,7 @@ function draw(r, a, p) {
     parts.push(w);
   }
   if (r.sits.n) { const s = card('Your sits'); s.appendChild(el('p', null, plural(r.sits.n, 'sit') + ' logged, ' + (r.sits.deer === null ? 'deer not recorded.' : plural(r.sits.deer, 'deer').replace('deers', 'deer') + ' seen.'))); parts.push(s); }
+  if (r.watched || r.deer) parts.push(shareCard(r));
   main.replaceChildren.apply(main, parts);
 }
 window.addEventListener('hashchange', route);
@@ -146,6 +190,7 @@ export const reportsHtml = () => pageHtml({ title: 'Reports', here: '/reports', 
   .alert.hot a, .alert.hot b { color: var(--warn); }
   .alert a { font-weight: 600; }
   .alert button { flex: none; }
+  .tick { display: flex; align-items: center; gap: 10px; min-height: 40px; } .tick input { width: 20px; height: 20px; margin: 0; flex: none; }
   details { margin-top: 8px; } summary { cursor: pointer; padding: 6px 0; }
   .big { font-size: 21px; font-weight: 650; line-height: 1.25; }
   @media print { .pgnav, .tabbar, button { display: none !important; } .card { break-inside: avoid; } body { padding: 0; } }

@@ -264,6 +264,7 @@ export const mapStyles = `
   #heatbar #heatMore.on { border-color: var(--accent); color: var(--accent); }
   #heatbar #heatClear[hidden] { display: none; }
   #heatbar #heatConds { flex-basis: 100%; flex-wrap: wrap; }
+  @media (max-width: 520px) { #heatbar #heatConds { max-height: 190px; overflow-y: auto; } }
   #heatbar button.x { border: 0; background: none; color: var(--muted); cursor: pointer;
                       font-size: 15px; line-height: 1; padding: 0 2px; }
   .stand.sel { outline: 3px solid var(--warn); outline-offset: 2px; }
@@ -5918,7 +5919,7 @@ function heatFillControls() {
 }
 
 // One list per condition, and every one that is set has to hold.
-const heatAxes = ${JSON.stringify(CONDITIONS.map(a => ({ key: a.key, label: a.label, tier: a.tier,
+const heatAxes = ${JSON.stringify(CONDITIONS.map(a => ({ key: a.key, label: a.label, tier: a.tier, doubt: a.doubt,
     buckets: a.buckets.map(b => ({ key: b.key, label: b.label })) })))};
 // Wind appears twice. Two choices on one list mean either will do, which is how a
 // stand good on both NW and N is asked about in one go.
@@ -5926,7 +5927,8 @@ const heatPicks = heatAxes.flatMap(a => (a.key === 'wind' ? [a, { ...a, again: t
   const s = document.createElement('select');
   s.id = 'heat-' + a.key + (a.again ? '2' : '');
   s.setAttribute('aria-label', a.again ? 'Or a second wind' : a.label);
-  s.appendChild(new Option(a.again ? 'or a second wind' : { light: 'any light', moonup: 'moon up or down', weekday: 'any day', season: 'bow or rifle season' }[a.key]
+  s.appendChild(new Option(a.again ? 'or a second wind' : { light: 'any light', moonup: 'moon up or down', weekday: 'any day', season: 'bow or rifle season',
+    falling: 'dry or wet', change: 'any temp change', trend: 'any baro trend' }[a.key]
     || 'any ' + a.label.toLowerCase(), ''));
   for (const b of a.buckets) s.appendChild(new Option(a.key === 'wind' ? b.label + ' wind' : b.label, a.key + ':' + b.key));
   heatConds.appendChild(s);
@@ -6026,9 +6028,9 @@ function heatHalo(cameraId, x, y) {
 
 /** Said when a filter is one no collar study has ever backed. */
 function heatFolklore() {
-  const on = heatAxes.filter(a => a.tier === 'D' && heatSel('heat-' + a.key).value)
-    .map(a => (a.key === 'pressure' ? 'barometer' : 'moon'));
-  return on.length ? ' Collar studies find no effect from the ' + [...new Set(on)].join(' or the ')
+  const on = heatAxes.filter(a => (a.tier === 'D' || a.doubt) && heatSel('heat-' + a.key).value)
+    .map(a => a.doubt || (a.key === 'pressure' || a.key === 'trend' ? 'the barometer' : 'the moon'));
+  return on.length ? ' Collar studies find no effect from ' + [...new Set(on)].join(' or ')
     + ', so treat a difference here as a question, not an answer.' : '';
 }
 

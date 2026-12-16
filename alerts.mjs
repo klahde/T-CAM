@@ -7,9 +7,14 @@
  * When the fact stops being true the alert goes, seen or not.
  */
 
-import { fact } from './history.mjs';
+import { fact, saveFact } from './history.mjs';
 import { allCameras, allDeer } from './db.mjs';
-import { sightings } from './patterns.mjs';
+import { sightings, camerasFor, watchedHours } from './patterns.mjs';
+import { sunTimes } from './evidence.mjs';
+import { VENDOR_SPECIES } from './db.mjs';
+import { solarMidday } from './estimate.mjs';
+import { dayOf } from './camera-days.mjs';
+import { WISCONSIN_DEER } from './legal-light.mjs';
 import { nextSits, localDate, dayGap } from './tonight.mjs';
 import { choose } from './stand-ranking.mjs';
 import { suggestSpots } from './spots.mjs';
@@ -63,6 +68,54 @@ export function pickLine(p) {
     ? 'There are no stands on the map' : 'Set which way your stands face'}, so none can be named.${later}` };
 }
 
+/** What can be turned off, and what it is called. Backups and a failed sync cannot. */
+export const KINDS = {
+  camera: 'Camera trouble', review: 'Photos to review', daylight: 'A deer you know in hunting light',
+  deer: 'A deer you know comes back', busy: 'A camera gets busy', pick: "The day's pick, in season",
+  sit: 'A good sit coming up', spots: 'New spot ideas',
+};
+const OFF = 'alerts-off';
+export const kindsFor = db => { const off = fact(db, OFF) ?? []; return Object.entries(KINDS).map(([key, label]) => ({ key, label, on: !off.includes(key) })); };
+export function setKind(db, kind, on) {
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('no alert of that kind');
+  const off = new Set(fact(db, OFF) ?? []);
+  if (on) off.delete(kind); else off.add(kind);
+  saveFact(db, OFF, [...off]);
+  return kindsFor(db);
+}
+
+/** The chance of seeing this many or more, when so many are usual. */
+export function chanceOf(n, usual) {
+  let term = Math.exp(-usual), below = 0;
+  for (let k = 0; k < n; k++) { below += term; term *= usual / (k + 1); }
+  return Math.max(0, 1 - below);
+}
+
+const BUSY_DAYS = 3, BEFORE_DAYS = 28;
+/**
+ * A camera sending far more deer than it did the month before, per hour it was
+ * working. Every visit anyone called a deer, you or the camera: counting either
+ * alone would shift as you tag, and make the untagged days look busy.
+ * Strict on purpose: deer come in groups, so twice the usual happens by itself.
+ */
+export function busyCamera(db, cam, seen, now) {
+  const hours = watchedHours(db, cam, now), edge = now - BUSY_DAYS * DAY, start = edge - BEFORE_DAYS * DAY;
+  const within = (list, a, b) => list.filter(x => x.ms >= a && x.ms < b);
+  const live = new Set(hours.map(h => h.day)), mine = seen.filter(s => s.cameraId === cam.id && live.has(dayOf(new Date(s.ms).toISOString(), cam.lng)));
+  const h1 = within(hours, edge, now + 1).length, h0 = within(hours, start, edge).length;
+  if (h1 < 48 || h0 < 7 * 24) return null;
+  const n = within(mine, edge, now + 1).length, n0 = within(mine, start, edge).length;
+  const usual = Math.max(n0, 1) * h1 / h0;
+  return n >= 6 && n >= 2 * usual && chanceOf(n, usual) < 0.001 ? { n, usual: n0 * h1 / h0, days: Math.round(h0 / 24) } : null;
+}
+
+function deerVisits(db) {
+  const words = ['deer', ...Object.keys(VENDOR_SPECIES).filter(w => VENDOR_SPECIES[w] === 'deer')];
+  return db.prepare(`SELECT ph.camera_id AS cameraId, MIN(ph.taken_at) AS at FROM photos ph JOIN detections d ON d.photo_id = ph.id
+    WHERE ph.taken_at IS NOT NULL AND d.species IN (${words.map(() => '?').join(',')})
+    GROUP BY ph.camera_id, COALESCE('visit:' || ph.visit_id, ph.id)`).all(...words).map(r => ({ cameraId: r.cameraId, ms: Date.parse(r.at) }));
+}
+
 /** Everything true right now that deserves saying. */
 export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFailed = null } = {}) {
   const out = [];
@@ -94,8 +147,26 @@ export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFai
     tagged >= unseen.n ? 'All have your tags and only need finishing.'
       : tagged ? `${tagged} already have your tags and only need finishing.` : 'New photos are waiting to be tagged.', '/review');
 
+  const cams = camerasFor(db), visits = deerVisits(db);
+  for (const c of cams) {
+    const b = busyCamera(db, c, visits, now);
+    if (b) say(`busy:${c.id}:${Math.floor(now / (7 * DAY))}`, 'busy', `${c.name} is busier than usual`,
+      `${b.n} deer visits in the last ${BUSY_DAYS} days, going by your tags and the camera's guesses. About ${b.usual < 1 ? 'one or none' : Math.round(b.usual)} would be usual, from the ${b.days} days before.`, '/');
+  }
+
   for (const b of allDeer(db)) {
     const s = sightings(db, { source: 'yours', species: null, buckId: b.id }).sort((a, z) => z.ms - a.ms);
+    // Legal light, not just daylight: a deer ten minutes too early is no use.
+    const lit = s.find(x => {
+      const c = cams.find(k => k.id === x.cameraId), m = c && x.ms <= now && now - x.ms <= 3 * DAY ? Number(dayOf(new Date(x.ms).toISOString(), c.lng).slice(5, 7)) : 0;
+      if (m !== 1 && m < 9) return false;
+      const { sunrise, sunset } = sunTimes(solarMidday(x.ms, c.lng), c.lat, c.lng);
+      return x.ms >= sunrise - WISCONSIN_DEER.beforeSunriseMin * 60000 && x.ms <= sunset + WISCONSIN_DEER.afterSunsetMin * 60000;
+    });
+    if (lit) {
+      const c = cams.find(k => k.id === lit.cameraId), d = dayOf(new Date(lit.ms).toISOString(), c.lng);
+      say(`daylight:${b.id}:${d}`, 'daylight', `${b.name} was out in hunting light`, `${nice(d)}, at ${c.name}. Open this deer for the best times to sit.`, '/bucks#' + b.id);
+    }
     if (s.length < 2 || now - s[0].ms > 5 * DAY || s[0].ms - s[1].ms < 7 * DAY) continue;
     const cam = db.prepare('SELECT name FROM cameras WHERE id = ?').get(s[0].cameraId)?.name;
     say(`deer:${b.id}:${new Date(s[0].ms).toISOString().slice(0, 10)}`, 'deer', `${b.name} is back`,
@@ -131,7 +202,8 @@ export function wanted(db, { plan = null, now = Date.now(), rank = null, syncFai
       backups.find(b => b.error)?.error ? `The last try said: ${backups.find(b => b.error).error}.` : 'Check that the backup drive is plugged in.'}`, null, 'warn');
   }
   if (syncFailed) say('sync:failed', 'sync', 'The daily sync did not finish', syncFailed, null, 'warn');
-  return out;
+  const off = fact(db, OFF) ?? [];
+  return out.filter(a => !off.includes(a.kind));
 }
 
 /** Bring the stored list into line with what is true, and return what is new. */
@@ -154,7 +226,9 @@ export function updateAlerts(db, options = {}) {
   return fresh;
 }
 
-export const listAlerts = db => db.prepare(`SELECT id, kind, level, title, body, href, created_at, seen_at
+// One turned off just now goes at once, not at the next sync.
+export const listAlerts = db => { const off = fact(db, OFF) ?? []; return everyAlert(db).filter(a => !off.includes(a.kind)); };
+const everyAlert = db => db.prepare(`SELECT id, kind, level, title, body, href, created_at, seen_at
   FROM alerts ORDER BY seen_at IS NOT NULL, id DESC`).all();
 
 /** One alert, or all of them. */
