@@ -67,7 +67,7 @@ async function forecast(lat, lng, days) {
   const url = 'https://api.open-meteo.com/v1/forecast'
     + `?latitude=${lat}&longitude=${lng}`
     + '&hourly=temperature_2m,surface_pressure,wind_speed_10m,wind_direction_10m,'
-    + 'precipitation,cloud_cover'
+    + 'precipitation,cloud_cover,visibility'
     + '&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min'
     + '&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch'
     + `&timezone=auto&forecast_days=${days}`;
@@ -107,6 +107,8 @@ function windowHours(hourly, start, end) {
         windDir: hourly.wind_direction_10m[i],
         precip: hourly.precipitation[i],
         cloud: hourly.cloud_cover[i],
+        // Feet, because the request asks for inches. Null where a model has none.
+        visibilityFt: hourly.visibility?.[i] ?? null,
       });
     }
   }
@@ -149,6 +151,9 @@ async function main() {
   log(`Planning ${OPT.days} days for ${cams.length} location(s).\n`);
 
   const sits = [];
+  // Every hour of every day, once: the 3-hour blocks on /plan cover the middle of
+  // the day, which neither sit window does. Cameras on one property share it.
+  const days = [];
   for (const cam of cams) {
     const wx = await forecast(cam.lat, cam.lng, OPT.days);
     const daily = wx.daily;
@@ -164,6 +169,12 @@ async function main() {
       // Day-over-day change in the daily high, the practical definition of a
       // front for hunting purposes.
       const tempDropF = d > 0 ? daily.temperature_2m_max[d - 1] - daily.temperature_2m_max[d] : 0;
+
+      if (cam === cams[0]) {
+        days.push({ date: daily.time[d], sunrise: daily.sunrise[d], sunset: daily.sunset[d],
+          utcOffsetSeconds: wx.utc_offset_seconds ?? null, rut: rut.phase,
+          hourly: windowHours(wx.hourly, new Date(`${daily.time[d]}T00:00`).getTime(), new Date(`${daily.time[d]}T23:00`).getTime()) });
+      }
 
       for (const w of WINDOWS) {
         const start = w.name === 'AM' ? sunrise + w.fromSunrise * 3600000 : sunset + w.fromSunset * 3600000;
@@ -198,7 +209,7 @@ async function main() {
           windFrom: s.windDir === null ? '?' : compass(s.windDir),
           rating: rate(s.total),
           // Every hour's wind, because a sit is judged on one and hunted in all.
-          hourly: hours.map(h => ({ time: h.time, windDir: h.windDir, wind: h.wind })),
+          hourly: hours.map(h => ({ time: h.time, windDir: h.windDir, wind: h.wind, visibilityFt: h.visibilityFt })),
         });
       }
     }
@@ -246,7 +257,7 @@ async function main() {
 
   // Write the plan where the dashboard looks for it, then rebuild the page so
   // there is one thing to open rather than a console to read.
-  const plan = { generatedAt: new Date().toISOString(), sits: ranked };
+  const plan = { generatedAt: new Date().toISOString(), sits: ranked, days };
   try {
     await fs.mkdir(OPT.out, { recursive: true });
     await fs.writeFile(path.join(OPT.out, PLAN_FILE), JSON.stringify(plan, null, 2));

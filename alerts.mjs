@@ -13,6 +13,7 @@ import { sightings } from './patterns.mjs';
 import { nextSits, localDate, dayGap } from './tonight.mjs';
 import { choose } from './stand-ranking.mjs';
 import { suggestSpots } from './spots.mjs';
+import { weaponFor } from './hunt-season.mjs';
 
 const DAY = 86400000;
 const nice = d => new Date(d + 'T12:00:00Z')
@@ -51,7 +52,7 @@ export function dailyPick(db, plan, { now = Date.now(), rank }) {
 }
 
 export function pickLine(p) {
-  const day = `${nice(p.date)}, ${half(p.window)}: ${p.rating} conditions, ${p.windFrom} wind.`;
+  const day = `${weaponFor(p.date) === 'rifle' ? 'Rifle week. ' : ''}${nice(p.date)}, ${half(p.window)}: ${p.rating} conditions, ${p.windFrom} wind.`;
   const later = p.better ? ` ${nice(p.better.date)} ${half(p.better.window)} looks better.` : '';
   if (p.kind === 'pick') {
     return { title: `${p.today ? 'Today' : 'Tomorrow'}: ${p.stand}, ${half(p.window)}`,

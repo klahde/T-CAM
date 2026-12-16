@@ -8,10 +8,11 @@
  */
 
 import { activity } from './activity.mjs';
-import { sightings, camerasFor } from './patterns.mjs';
+import { sightings, camerasFor, rateOf } from './patterns.mjs';
 import { allDeer } from './db.mjs';
 import { typical } from './history.mjs';
 import { solarOffsetMs } from './camera-days.mjs';
+import { rifleWeek } from './hunt-season.mjs';
 
 const DAY = 86400000;
 const add = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
@@ -40,6 +41,13 @@ export function report(db, { range = 'week', end, now = Date.now() } = {}) {
   const said = new Set(Object.values(bySex).flat().map(s => s.cameraId + s.ms));
 
   const act = activity(db, { who: 'deer', source: 'yours', range: 'custom', from: span.from, to: span.to, now });
+  // The year's bow season beside its rifle week, per hour watched: nine days
+  // against eleven weeks says nothing as a count.
+  const seasons = range !== 'season' ? null : Object.fromEntries(['bow', 'rifle'].map(k => {
+    const a = activity(db, { range: 'custom', from: span.from, to: span.to, conditions: ['season:' + k], now });
+    const watchedH = a.cameras.reduce((n, c) => n + c.hours, 0), counted = a.cameras.reduce((n, c) => n + c.countedVisits, 0);
+    return [k, { visits: a.visits, hours: watchedH, rate: rateOf(counted, watchedH, a.minHours) }];
+  }));
   const hours = Array(24).fill(0);
   for (const s of deer) hours[s.hour]++;
 
@@ -72,7 +80,7 @@ export function report(db, { range = 'week', end, now = Date.now() } = {}) {
     unsorted: deer.filter(s => !said.has(s.cameraId + s.ms)).length,
     cameras: act.cameras.map(({ id, name, visits, rate, hours: h, liveDays, downDays }) => ({ id, name, visits, rate, hours: h, liveDays, downDays }))
       .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1)),
-    hours, named, species,
+    hours, seasons, rifleWeek: rifleWeek(Number(span.from.slice(0, 4))), named, species,
     unreviewed: db.prepare(`SELECT COUNT(*) n FROM visits v WHERE reviewed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).get().n,
     weather: days.length ? { days: days.length, hiF: mean('hi_f'), loF: mean('lo_f'),

@@ -65,6 +65,8 @@ import { patterns, camerasFor, sightings } from './patterns.mjs';
 import { individualsFor } from './individuals.mjs';
 import { groundsFrom, describeGround, resolveHomeGround } from './grounds.mjs';
 import { windsForStand } from './coverage.mjs';
+import { dayPlan } from './day-blocks.mjs';
+import { WEAPONS, weaponFor, rifleWeek } from './hunt-season.mjs';
 import { calibration, windAccuracy, standPerformance, summary as sitSummary } from './sit-journal.mjs';
 import { buildTrack, compareToRoute } from './track.mjs';
 import { nextSits, resolveSit, whenLabel, departure, dayGap, localDate } from './tonight.mjs';
@@ -1806,9 +1808,15 @@ export function createServer({ out = OPT.out } = {}) {
           return sendJson(res, 200, { ...base, sit: null, note: !plan ? 'No forecast yet. The next sync fetches one.'
             : stale ? 'Every day in the forecast has passed. The next sync fetches a new one.' : 'No forecast yet.' });
         }
-        const { ranked: [{ stands: rows, evidence }], stands, hasTerrain } = rankSits(db, [sit], { now });
+        const usual = weaponFor(sit.date), asked = url.searchParams.get('weapon');
+        const weapon = WEAPONS.includes(asked) ? asked : usual;
+        const { ranked: [{ stands: rows, evidence }], stands, hasTerrain } = rankSits(db, [{ ...sit, weapon }], { now });
+        const wholeDay = dayPlan(plan.days?.find(d => d.date === sit.date),
+          { weapon, now, rank: list => rankSits(db, list, { now }).ranked });
         const bucks = bucksNearStands(db, stands, sit.window, now);
         return sendJson(res, 200, { ...base, hasTerrain,
+          weapon, usualWeapon: usual, rifleWeek: rifleWeek(Number(sit.date.slice(0, 4))),
+          wholeDay, wholeDayMissing: !plan.days,
           daysOut: dayGap(localDate(now, sit.utcOffsetSeconds), sit.date),
           sit: { date: sit.date, window: sit.window, rating: sit.rating, windFrom: sit.windFrom,
             windSpeed: sit.wind, temp: sit.temp, rain: sit.rain, rut: sit.rut, hours: sit.hours,
@@ -1842,6 +1850,7 @@ export function createServer({ out = OPT.out } = {}) {
             temp: sit.temp, rain: sit.rain, rut: sit.rut, moon: sit.moon,
             moonIllum: sit.moonIllum ?? null, pressure: sit.pressure ?? null,
             when: whenLabel(sit, now),
+            weapon: weaponFor(sit.date),
             hours: sit.hours, light: sit.light,
             timezone: sit.timezone ?? null,
             depart: departure(sit, walk),

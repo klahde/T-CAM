@@ -29,16 +29,20 @@ const dayName = (d, opt) => new Date(d + 'T12:00:00').toLocaleDateString(undefin
 const hourName = t => { const h = Number(t.slice(11, 13)); return (h % 12 || 12) + (h < 12 ? 'a' : 'p'); };
 const clockOf = (ms, zone) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone || undefined });
 const GRADE = { PRIME: 'ok', strong: 'ok', good: 'ok', fair: 'warn', poor: 'bad' };
+const VERDICT = { sit: ['Sit', 'ok'], maybe: ['Maybe', 'warn'], skip: ['Skip', 'bad'], unknown: ['?', 'muted'] };
+let weapon = '';       // '' is whatever the date calls for
+const link = (date, half) => '#' + date + '-' + half + (weapon ? '-' + weapon : '');
 const pill = (text, cls) => el('span', 'pill ' + cls, text);
 
 let turn = 0;          // a slow answer must not draw over a later click
 
 async function route() {
   const mine = ++turn;
-  const m = location.hash.match(/^#(\d{4}-\d{2}-\d{2})-(AM|PM)$/);
+  const m = location.hash.match(/^#(\d{4}-\d{2}-\d{2})-(AM|PM)(?:-(bow|rifle))?$/);
+  weapon = m && m[3] || '';
   let data, cached = null;
   try {
-    const res = await fetch('/api/plan' + (m ? '?date=' + m[1] + '&window=' + m[2] : ''));
+    const res = await fetch('/api/plan' + (m ? '?date=' + m[1] + '&window=' + m[2] + (m[3] ? '&weapon=' + m[3] : '') : ''));
     data = await res.json();
     if (res.status === 404 && m) { history.replaceState(null, '', location.pathname); return route(); }
     if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
@@ -56,7 +60,7 @@ async function route() {
     c.appendChild(el('p', 'note', data.note));
     return main.replaceChildren(c);
   }
-  const parts = [answer(data, cached)];
+  const parts = [wholeDay(data), halves(data), answer(data, cached)];
   data.stands.forEach((s, i) => parts.push(stand(s, i, data)));
   parts.push(foot(data));
   main.replaceChildren.apply(main, parts);
@@ -71,26 +75,80 @@ function drawDays(data) {
     // Keep the half of the day being looked at, where that day still has it.
     const to = sits.find(s => now && s.window === now.window) || sits[0];
     const a = el('a', 'day' + (now && now.date === date ? ' on' : ''));
-    a.href = '#' + date + '-' + to.window;
+    a.href = link(date, to.window);
     if (now && now.date === date) a.setAttribute('aria-current', 'date');
     a.append(el('span', null, dayName(date, { weekday: 'short' })), el('b', null, dayName(date, { month: 'short', day: 'numeric' })));
     days.appendChild(a);
   }
-  const halves = el('div', 'halves');
+  const left = bar.firstChild ? bar.firstChild.scrollLeft : 0;
+  bar.replaceChildren(days);
+  days.scrollLeft = left;
+  const on = days.querySelector('.on');
+  if (on && (on.offsetLeft < days.scrollLeft || on.offsetLeft + on.offsetWidth > days.scrollLeft + days.clientWidth)) days.scrollLeft = on.offsetLeft - 20;
+}
+
+function halves(data) {
+  const now = data.sit, halves = el('div', 'halves');
   for (const w of ['AM', 'PM']) {
-    const s = now && data.days.find(d => d.date === now.date && d.window === w);
+    const s = data.days.find(d => d.date === now.date && d.window === w);
     if (!s) continue;
     const a = el('a', 'half' + (now.window === w ? ' on' : ''));
-    a.href = '#' + s.date + '-' + w;
+    a.href = link(s.date, w);
     if (now.window === w) a.setAttribute('aria-current', 'true');
     a.append(el('span', null, w === 'AM' ? 'Morning' : 'Evening'), pill(s.rating.toLowerCase(), GRADE[s.rating] || 'muted'));
     halves.appendChild(a);
   }
-  const left = bar.firstChild ? bar.firstChild.scrollLeft : 0;
-  bar.replaceChildren(days, halves);
-  days.scrollLeft = left;
-  const on = days.querySelector('.on');
-  if (on && (on.offsetLeft < days.scrollLeft || on.offsetLeft + on.offsetWidth > days.scrollLeft + days.clientWidth)) days.scrollLeft = on.offsetLeft - 20;
+  return halves;
+}
+
+/** Bow or rifle, the date's own unless told otherwise. */
+function carry(data) {
+  const row = el('div', 'carry');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Hunting with');
+  for (const w of ['bow', 'rifle']) {
+    const b = el('button', data.weapon === w ? 'on' : null, cap(w));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(data.weapon === w));
+    b.onclick = () => { weapon = w === data.usualWeapon ? '' : w; location.hash = link(data.sit.date, data.sit.window); };
+    row.appendChild(b);
+  }
+  return row;
+}
+
+/** Every stand, every three hours, in one card. */
+function wholeDay(data) {
+  const c = card(null), head = el('div', 'head'), d = data.wholeDay;
+  head.append(el('h2', null, dayName(data.sit.date)), carry(data));
+  c.append(head);
+  const md = x => dayName(x, { month: 'short', day: 'numeric' });
+  if (data.usualWeapon === 'rifle') c.appendChild(el('p', 'note', 'Rifle week, ' + md(data.rifleWeek.from) + ' to ' + md(data.rifleWeek.to) + '. Everyone in the woods wears blaze orange or pink, bow hunters too.'));
+  if (data.weapon === 'rifle') c.appendChild(el('p', 'note', 'With a rifle, a crosswind is workable, and how far you can see starts to matter.'));
+  if (!d) {
+    c.appendChild(el('p', 'note', data.wholeDayMissing ? 'The 3-hour suggestions start after the next sync.' : 'No 3-hour suggestions outside deer season.'));
+    return c;
+  }
+  if (!d.stands.length) return c;
+  const t = el('table', 'blocks'), top = el('tr');
+  top.appendChild(el('th', null, 'Stand'));
+  for (const b of d.blocks) { const h = el('th', b.over ? 'over' : null); h.append(el('b', null, b.name), el('span', null, b.label)); h.scope = 'col'; top.appendChild(h); }
+  const thead = el('thead'), body = el('tbody'); thead.appendChild(top);
+  for (const s of d.stands) {
+    const r = el('tr'), n = el('th', null, s.name); n.scope = 'row'; r.appendChild(n);
+    s.cells.forEach((x, i) => {
+      const v = VERDICT[x.verdict], cell = el('td', d.blocks[i].over ? 'over' : null), p = el('span', 'cell ' + v[1], v[0]);
+      p.title = cap(x.why);
+      cell.append(p, el('small', null, x.windFrom || ''));
+      r.appendChild(cell);
+    });
+    body.appendChild(r);
+  }
+  t.append(thead, body); c.appendChild(t);
+  const best = d.blocks.filter(b => !b.over && b.best).map(b => b.name.toLowerCase() + ', ' + b.best.name + (b.best.verdict === 'maybe' ? ' (maybe)' : ''));
+  c.appendChild(el('p', 'best', best.length ? 'Best stand: ' + best.join('; ') + '.' : d.blocks.every(b => b.over) ? 'Legal light is over for this day.' : 'Nothing worth sitting in what is left of this day.'));
+  for (const s of d.stands) { const p = el('p', 'say'); p.append(el('b', null, s.name + '. '), s.line); c.appendChild(p); }
+  c.appendChild(el('p', 'note', 'The letters are the wind. The times of day come from deer studies, not from your cameras.'));
+  return c;
 }
 
 function answer(data, cached) {
@@ -259,6 +317,19 @@ ${headMeta}
   .halves { display: flex; gap: 8px; }
   .half { flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; padding: 9px; font-weight: 600; }
   .day.on, .half.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .carry { margin-left: auto; display: flex; }
+  .carry button { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+  .carry button:first-child { border-radius: 10px 0 0 10px; } .carry button:last-child { border-radius: 0 10px 10px 0; border-left: 0; }
+  .carry .on { background: var(--accent); color: var(--on); font-weight: 600; }
+  .blocks { width: 100%; border-collapse: collapse; margin: 12px 0 4px; table-layout: fixed; }
+  .blocks th, .blocks td { padding: 8px 3px 4px; text-align: center; vertical-align: top; overflow-wrap: anywhere; }
+  .blocks thead b { display: block; font-size: 13px; } .blocks thead span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.25; }
+  .blocks tbody tr > * { border-top: 1px solid var(--line); }
+  .blocks th:first-child { text-align: left; font-size: 15px; width: 22%; }
+  .blocks .cell { display: block; padding: 5px 0; border: 1px solid currentColor; border-radius: 8px; font-size: 14px; font-weight: 650; }
+  .blocks small { color: var(--muted); font-size: 12px; }
+  .best { font-weight: 600; } .say { font-size: 15px; }
+  .blocks .over { opacity: .45; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
   .card.pick { border-color: var(--accent); }
   h1 { margin: 2px 0 6px; font-size: 28px; line-height: 1.15; overflow-wrap: anywhere; }

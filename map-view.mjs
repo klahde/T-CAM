@@ -5885,7 +5885,7 @@ const heatPicks = heatAxes.flatMap(a => (a.key === 'wind' ? [a, { ...a, again: t
   const s = document.createElement('select');
   s.id = 'heat-' + a.key + (a.again ? '2' : '');
   s.setAttribute('aria-label', a.again ? 'Or a second wind' : a.label);
-  s.appendChild(new Option(a.again ? 'or a second wind' : { light: 'any light', moonup: 'moon up or down', weekday: 'any day' }[a.key]
+  s.appendChild(new Option(a.again ? 'or a second wind' : { light: 'any light', moonup: 'moon up or down', weekday: 'any day', season: 'bow or rifle season' }[a.key]
     || 'any ' + a.label.toLowerCase(), ''));
   for (const b of a.buckets) s.appendChild(new Option(a.key === 'wind' ? b.label + ' wind' : b.label, a.key + ':' + b.key));
   heatConds.appendChild(s);

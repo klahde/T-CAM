@@ -104,6 +104,13 @@ function draw(r, a, p) {
     k.appendChild(table(['Camera', 'Deer visits', 'Per 100 hours', 'Days working', 'Days down'], r.cameras.map(x => [x.name, String(x.visits), x.rate === null ? 'too few hours' : x.rate.toFixed(1), String(x.liveDays), String(x.downDays)])));
     parts.push(k);
   }
+  if (r.seasons) {
+    const k = card('Bow and rifle');
+    const row = (name, x) => [name, String(x.visits), x.rate === null ? 'too few hours' : x.rate.toFixed(1), String(Math.round(x.hours))];
+    k.append(table(['Season', 'Deer visits', 'Per 100 hours', 'Hours watched'], [row('Bow', r.seasons.bow), row('Rifle week', r.seasons.rifle)]),
+      el('p', 'note', 'Rifle week is ' + md(r.rifleWeek.from) + ' to ' + md(r.rifleWeek.to) + '. Bow is September to November without it. Compare the rates, not the visits: rifle week is only nine days. The rut is fading by then too, so a drop is not all down to hunters.'));
+    parts.push(k);
+  }
   if (r.deer) {
     const h = card('Time of day');
     const rows = [];

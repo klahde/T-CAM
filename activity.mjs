@@ -25,6 +25,7 @@ import { bandFor } from './estimate.mjs';
 import { MIN_HOURS } from './evidence.mjs';
 import { moonPhase } from './movement-model.mjs';
 import { moonPosition, MOON_HORIZON } from './sky.mjs';
+import { seasonOf } from './hunt-season.mjs';
 
 /** The time chunks offered, [from, to) in sun time. Any other pair works too. */
 export const CHUNKS = [[0, 4], [4, 7], [7, 10], [10, 14], [14, 17], [17, 20], [20, 24]];
@@ -54,6 +55,9 @@ export const CONDITIONS = [...AXES,
       { key: 'workweek', label: 'Monday to Friday', any: WEEKDAYS.slice(1, 6) },
       ...[...WEEKDAYS.slice(1), 'Sun'].map(k => ({ key: k, label: DAY_NAMES[k] }))],
     of: h => WEEKDAYS[new Date(h.day + 'T00:00:00Z').getUTCDay()] },
+  { key: 'season', label: 'Season', tier: 'A',
+    buckets: [{ key: 'bow', label: 'bow season, less rifle week' }, { key: 'rifle', label: 'rifle week' }],
+    of: h => seasonOf(h.day) },
 ];
 
 /** ['wind:NW', 'moon:full'] → the axes and choices, or a refusal. */

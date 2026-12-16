@@ -25,7 +25,8 @@
  */
 
 import { COMPASS, distanceM } from './db.mjs';
-import { windsForStand } from './coverage.mjs';
+import { windsForStand, windFit } from './coverage.mjs';
+import { weaponFor, shotFactors } from './hunt-season.mjs';
 import { pressureAt, foodAt } from './stand-context.mjs';
 import { scentReaches } from './routes.mjs';
 
@@ -73,7 +74,7 @@ export function thermalAt({ slopeDeg, aspectDeg }, window) {
     fromDeg,
     note: window === 'AM'
       ? `morning air sinks downhill — a ${band.strength} thermal from ${COMPASS[Math.round(fromDeg / 22.5) % 16]}`
-      : `evening air rises uphill — a ${band.strength} thermal from ${COMPASS[Math.round(fromDeg / 22.5) % 16]}`,
+      : `${window === 'PM' ? 'evening' : 'warmed'} air rises uphill — a ${band.strength} thermal from ${COMPASS[Math.round(fromDeg / 22.5) % 16]}`,
   };
 }
 
@@ -129,6 +130,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
     .map((h, i) => ({ i, time: h.time, mph: h.wind ?? null, from: compassOf(h.windDir) }));
   const windDir = Number.isFinite(sit?.windDir) ? sit.windDir : null;
   const windFrom = compassOf(windDir);
+  const weapon = sit?.weapon ?? weaponFor(sit?.date);
+  const shot = shotFactors(sit?.hourly ?? [], weapon);
 
   const ranked = stands.map(stand => {
     const parts = [];
@@ -144,8 +147,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
     // geometry you measured rather than boxes you ticked from memory — and
     // the reason says which, so a ranking can be argued with.
     const cover = windsForStand(stand);
-    const huntable = cover.source === 'none' || windFrom === null
-      ? null : cover.winds.includes(windFrom);
+    const fit = windFit(stand, windFrom, weapon, cover);
+    const huntable = fit === null ? null : fit !== 'bad';
     const by = { lanes: 'its shooting lanes', facing: 'the way it faces' }[cover.source] ?? 'the winds you recorded';
     if (windDir === null) {
       parts.push({ points: 0, why: 'no wind forecast for this window' });
@@ -155,6 +158,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
         why: 'no shooting lanes or good winds recorded for this stand — say '
           + 'which way it faces on the map and it can be ranked',
       });
+    } else if (fit === 'side') {
+      add(10, `wind is ${windFrom}, across what this stand watches. Too much scent for a bow, but a rifle reaches the ground it misses`, 'C');
     } else if (huntable) {
       add(30, `wind is ${windFrom}, which ${by} allow`, cover.source === 'lanes' ? 'Y' : 'C');
     } else {
@@ -168,10 +173,10 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
 
     // A sit lasts five hours and the forecast wind above is one of them.
     const windHours = hourly.map(h => ({ ...h,
-      ok: cover.source === 'none' ? null : cover.winds.includes(h.from) }));
+      ...(f => ({ ok: f === null ? null : f !== 'bad', side: f === 'side' }))(windFit(stand, h.from, weapon, cover)) }));
     const bad = windHours.filter(h => h.ok === false), fine = windHours.filter(h => h.ok);
     if (huntable && bad.length) {
-      add(-Math.round(30 * bad.length / windHours.length),
+      add(-Math.round((fit === 'side' ? 10 : 30) * bad.length / windHours.length),
         `the wind is wrong for this stand ${spans(bad)}`, cover.source === 'lanes' ? 'Y' : 'C');
     } else if (huntable === false && fine.length) {
       parts.push({ points: 0, why: `it only suits this stand ${spans(fine)}` });
@@ -181,6 +186,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       const over = scentOver(stand, windDir, food.fields, stand.nearbyCameras ?? []);
       if (over.length) add(-15, `a ${windFrom} wind carries your scent toward ${over.join(' and ')}`, 'Y');
     }
+
+    for (const f of shot) add(f.points, f.why, 'C');
 
     // 2. Thermal, where the ground has enough slope to make one.
     const ground = terrainAt(stand);
@@ -295,6 +302,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       lng: stand.lng,
       total,
       huntable,
+      weapon,
+      sideWind: fit === 'side' || windHours.some(h => h.side),
       windFrom,
       thermal,
       pressure: press,

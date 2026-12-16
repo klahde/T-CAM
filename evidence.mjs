@@ -142,9 +142,9 @@ export const isDaylight = (whenMs, lat, lng) => {
 
 /**
  * The band a sit window is really asking about. An AM sit is dawn; a PM sit is
- * dusk. Both of them care about the shoulder, not midday.
+ * dusk. MID is a block of the day plan that touches neither.
  */
-export const bandForWindow = w => (w === 'AM' ? 'dawn' : 'dusk');
+export const bandForWindow = w => ({ AM: 'dawn', MID: 'day' }[w] ?? 'dusk');
 
 // ---------------------------------------------------------------------------
 // The condition ladder
@@ -160,12 +160,12 @@ export const bandForWindow = w => (w === 'AM' ? 'dawn' : 'dusk');
 // ---------------------------------------------------------------------------
 export function conditionLadder(sit) {
   const windFrom = sit?.windFrom ?? compassOf(sit?.windDir);
-  const band = bandForWindow(sit?.window);
+  const band = bandForWindow(sit?.window), word = band === 'day' ? 'middle of the day' : band;
   const out = [];
 
   if (windFrom) {
     out.push({
-      name: `${band} on a ${windFrom} wind`,
+      name: `${word} on a ${windFrom} wind`,
       specificity: 3,
       match: h => h.band === band && h.wind !== null && pointsApart(h.wind, windFrom) <= 1,
     });
@@ -176,7 +176,7 @@ export function conditionLadder(sit) {
     });
   }
   out.push({
-    name: `${band}, any wind`,
+    name: `${word}, any wind`,
     specificity: 1,
     match: h => h.band === band,
   });

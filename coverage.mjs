@@ -313,6 +313,29 @@ export function windsForStand(stand, { halfAngleDeg = CONE_HALF_ANGLE_DEG } = {}
 }
 
 /**
+ * How one wind sits with one stand: 'good', 'side', 'bad', or null when nothing
+ * says which winds suit it.
+ *
+ * 'side' exists only with a rifle. A bow needs deer close, so scent on any of the
+ * watched ground is too much. A rifle reaches past it, so a crosswind still leaves
+ * ground worth watching: the middle sixty degrees straight ahead of a stand that
+ * only has a facing, or at least one whole lane of a stand that has lanes.
+ */
+export const RIFLE_CLEAR_DEG = 60;
+
+export function windFit(stand, from, weapon = 'bow', cover = windsForStand(stand)) {
+  if (cover.source === 'none' || !COMPASS.includes(from)) return null;
+  if (cover.winds.includes(from)) return 'good';
+  if (weapon !== 'rifle') return 'bad';
+  const downwind = (COMPASS.indexOf(from) * 22.5 + 180) % 360;
+  if (cover.source === 'lanes') {
+    return cover.derived.lanes.some(g => angleBetween(downwind, g.bearingDeg) > CONE_HALF_ANGLE_DEG + g.spreadDeg) ? 'side' : 'bad';
+  }
+  return isNum(stand.facing_deg)
+    && angleBetween(downwind, stand.facing_deg) >= RIFLE_CLEAR_DEG / 2 + CONE_HALF_ANGLE_DEG ? 'side' : 'bad';
+}
+
+/**
  * The same derivation, as source, for the map to run while you trace.
  *
  * The lanes have to turn into winds as each one is placed — a derivation you

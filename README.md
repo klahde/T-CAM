@@ -941,6 +941,23 @@ thing that says whether the walk is worth it.
 
 ## Planning a day
 
+The first card covers the whole day in blocks of about three hours, from first
+legal light to last. Every stand gets **Sit**, **Maybe** or **Skip** in each block,
+with one line saying why. The wind for that block decides first, then the time of
+day and the rut, then rain, a turning wind, and how hard you have hunted the stand.
+The times of day come from deer studies, not from your cameras.
+
+**Bow or rifle** follows the date. Rifle week is the nine-day gun season, the
+Saturday before Thanksgiving to the Sunday after, and the buttons override it for
+any day. With a rifle:
+
+- a crosswind becomes a Maybe rather than a Skip, because you reach past your scent
+- seeing less than a quarter mile counts against the block
+- so does wind over 20 mph, which moves a bullet at long range
+
+A wind straight at the deer is still a Skip. The Season report sets the two side by
+side, and the map's deer activity can be narrowed to either one.
+
 **Plan a day** ranks your stands for any morning or evening in the forecast,
 about two weeks out. Where Tonight answers for the next sit, this answers for the
 one you pick, and shows every stand with what is for it and against it:

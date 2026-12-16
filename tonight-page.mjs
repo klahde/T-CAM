@@ -598,6 +598,7 @@ function conditionsCard(sit) {
   cell('Rain', num(sit.rain, 2) !== null ? num(sit.rain, 2) + '"' : '?');
   cell('Rut', sit.rut || '?');
   cell('Moon', sit.moon || '?');
+  if (sit.weapon === 'rifle') cell('Season', 'Rifle week');
   c.appendChild(g);
   return c;
 }
