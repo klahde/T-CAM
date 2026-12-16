@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { openDb, upsertCamera, setCameraPlacement, upsertPhoto, addDetection, groupVisits, allVisits, updateDetection } from '../db.mjs';
+import { openDb, upsertCamera, setCameraPlacement, upsertPhoto, addDetection, groupVisits, allVisits, updateDetection, stepBack } from '../db.mjs';
 import { decodeJpeg } from '../jpeg.mjs';
 import { resize, square, distinct, keepLook, looksFor, lookAtPhotos, inside } from '../recognize.mjs';
 import { learn, decide, tagVisits, track, record, setOn, isOn, sortPhotos, ENOUGH } from '../auto-tag.mjs';
@@ -169,4 +169,13 @@ test('opening the app checks the cameras, but not twice in ten minutes, and neve
   t += 11 * 60000; fs.writeFileSync(path.join(out, 'login-refused'), ''); fs.utimesSync(path.join(out, 'login-refused'), 4e9, 4e9);
   assert.equal(await s.start(db), false); assert.equal(runs, 2);
   assert.equal(await syncer({ out: tmp() }).start(db), false, 'nothing to run, nothing started');
+});
+
+test('naming one buck keeps the other deer the app counted, and earns the app no marks', () => {
+  const w = world(), { db } = w; w.photo('2026-10-20T10:00:00Z', { says: 'deer' }); tagVisits(db);
+  const one = db.prepare("SELECT id, photo_id p FROM detections WHERE source = 'assist'").get();
+  db.prepare("INSERT INTO detections (photo_id, species, count, sex, source, confirmed, created_at) VALUES (?, 'deer', 1, 'unknown', 'assist', 1, '2026-10-20')").run(one.p);
+  updateDetection(db, one.id, { sex: 'doe' }); stepBack(db, db.prepare('SELECT visit_id v FROM photos WHERE id = ?').get(one.p).v);
+  tagVisits(db); assert.deepEqual(w.tags().sort(), ['deer doe 1 manual', 'deer unknown 1 assist']);
+  assert.equal(track(db).of, 0); db.prepare("UPDATE visits SET reviewed_at = '2026-10-21'").run(); assert.equal(track(db).of, 1);
 });

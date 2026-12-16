@@ -100,7 +100,10 @@ const examples = list => list.filter(v => !v.mixed && v.e.read).map(v => ({ id: 
 /** How often this would have agreed with you, each visit judged without having learned from it. */
 export function track(db) {
   const all = lessons(db), ex = examples(all); let of = 0, right = 0;
+  // Naming a buck the app found is not a check of its work, so it earns no marks for that.
+  const unchecked = new Set(db.prepare('SELECT a.visit_id id FROM auto_visits a JOIN visits v ON v.id = a.visit_id WHERE a.why IS NOT NULL AND v.reviewed_at IS NULL').all().map(r => r.id));
   for (const v of all) {
+    if (unchecked.has(v.id)) continue;
     // Learning is the slow part, and only a buck claim uses it.
     const line = v.e.words.has('buck') && v.e.read ? learn(ex.filter(x => x.id !== v.id)) : null;
     const said = decide(v.e, line)?.tags.map(t => t.sex) ?? []; if (v.mixed || !said.some(s => s === 'buck' || s === 'doe')) continue;
@@ -116,7 +119,9 @@ export function tagVisits(db) {
     AND NOT EXISTS (SELECT 1 FROM photos p JOIN detections d ON d.photo_id = p.id WHERE p.visit_id = v.id AND d.source = 'manual')`).all();
   const n = { tagged: 0, empty: 0, unsure: 0, changed: 0 };
   // A late photo can join a visit the app tagged to one you tagged. Yours stands.
-  const stale = db.prepare(`DELETE FROM detections WHERE source = 'assist' AND photo_id IN (SELECT p.id FROM photos p JOIN photos q ON q.visit_id = p.visit_id JOIN detections m ON m.photo_id = q.id AND m.source = 'manual')`);
+  // Where you only answered for one deer (off), the others the app counted stay.
+  const stale = db.prepare(`DELETE FROM detections WHERE source = 'assist' AND photo_id IN (SELECT p.id FROM photos p JOIN photos q ON q.visit_id = p.visit_id JOIN detections m ON m.photo_id = q.id AND m.source = 'manual'
+    WHERE NOT EXISTS (SELECT 1 FROM auto_visits a WHERE a.visit_id = p.visit_id AND a.off = 1))`);
   const line = todo.length ? learn(examples(lessons(db))) : null;
   const have = db.prepare(`SELECT d.id, d.photo_id, d.species, d.count, d.sex FROM detections d JOIN photos p ON p.id = d.photo_id WHERE p.visit_id = ? AND d.source = 'assist' ORDER BY d.id`);
   const add = db.prepare(`INSERT INTO detections (photo_id, species, count, sex, source, confirmed, created_at) VALUES (?, ?, ?, ?, 'assist', 1, ?)`);
