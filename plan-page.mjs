@@ -123,6 +123,7 @@ function wholeDay(data) {
   c.append(head);
   const md = x => dayName(x, { month: 'short', day: 'numeric' });
   if (data.usualWeapon === 'rifle') c.appendChild(el('p', 'note', 'Rifle week, ' + md(data.rifleWeek.from) + ' to ' + md(data.rifleWeek.to) + '. Everyone in the woods wears blaze orange or pink, bow hunters too.'));
+  if (data.usualWeapon === 'rifle' && d && d.stands.some(s => s.type === 'ground-blind')) c.appendChild(el('p', 'note', 'On DNR land a ground blind needs 144 square inches of blaze orange or pink showing from every side.'));
   if (data.weapon === 'rifle') c.appendChild(el('p', 'note', 'With a rifle, a crosswind is workable, and how far you can see starts to matter.'));
   if (!d) {
     c.appendChild(el('p', 'note', data.wholeDayMissing ? 'The 3-hour suggestions start after the next sync.' : 'No 3-hour suggestions outside deer season.'));
@@ -134,11 +135,11 @@ function wholeDay(data) {
   for (const b of d.blocks) { const h = el('th', b.over ? 'over' : null); h.append(el('b', null, b.name), el('span', null, b.label)); h.scope = 'col'; top.appendChild(h); }
   const thead = el('thead'), body = el('tbody'); thead.appendChild(top);
   for (const s of d.stands) {
-    const r = el('tr'), n = el('th', null, s.name); n.scope = 'row'; r.appendChild(n);
+    const r = el('tr'), n = el('th', null, s.name); n.scope = 'row'; if (s.shelter) n.appendChild(el('small', null, s.typeLabel + ', ' + s.shelter)); r.appendChild(n);
     s.cells.forEach((x, i) => {
       const v = VERDICT[x.verdict], cell = el('td', d.blocks[i].over ? 'over' : null), p = el('span', 'cell ' + v[1], v[0]);
       p.title = cap(x.why);
-      cell.append(p, el('small', null, x.windFrom || ''));
+      cell.append(p, el('small', null, (x.windFrom || '') + (x.feels === null ? '' : ' ' + x.feels + '°')));
       r.appendChild(cell);
     });
     body.appendChild(r);
@@ -147,7 +148,7 @@ function wholeDay(data) {
   const best = d.blocks.filter(b => !b.over && b.best).map(b => b.name.toLowerCase() + ', ' + b.best.name + (b.best.verdict === 'maybe' ? ' (maybe)' : ''));
   c.appendChild(el('p', 'best', best.length ? 'Best stand: ' + best.join('; ') + '.' : d.blocks.every(b => b.over) ? 'Legal light is over for this day.' : 'Nothing worth sitting in what is left of this day.'));
   for (const s of d.stands) { const p = el('p', 'say'); p.append(el('b', null, s.name + '. '), s.line); c.appendChild(p); }
-  c.appendChild(el('p', 'note', 'The letters are the wind. The times of day come from deer studies, not from your cameras.'));
+  c.appendChild(el('p', 'note', 'The letters are the wind. The degrees are how cold it feels in that kind of stand: wind chill in an open one, air temperature in a blind. The times of day come from deer studies, not from your cameras.'));
   return c;
 }
 
@@ -233,6 +234,7 @@ function stand(s, i, data) {
   const picked = data.decision.kind === 'pick' && s.id === data.decision.id;
   if (picked) c.classList.add('pick');
   head.append(el('h2', null, s.name), status(s));
+  if (s.shelter) head.appendChild(el('span', 'note', s.typeLabel + ', ' + s.shelter));
   // A number with no wind behind it would look like the others and is not one.
   if (s.huntable !== null) { const t = el('span', 'score', (s.total > 0 ? '+' : s.total < 0 ? '−' : '') + Math.abs(s.total)); t.title = 'Points for and against, added up'; head.appendChild(t); }
   c.appendChild(head);
@@ -327,7 +329,7 @@ ${headMeta}
   .blocks tbody tr > * { border-top: 1px solid var(--line); }
   .blocks th:first-child { text-align: left; font-size: 15px; width: 22%; }
   .blocks .cell { display: block; padding: 5px 0; border: 1px solid currentColor; border-radius: 8px; font-size: 14px; font-weight: 650; }
-  .blocks small { color: var(--muted); font-size: 12px; }
+  .blocks small { color: var(--muted); font-size: 12px; } .blocks th small { display: block; font-weight: 400; line-height: 1.25; }
   .best { font-weight: 600; } .say { font-size: 15px; }
   .blocks .over { opacity: .45; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }

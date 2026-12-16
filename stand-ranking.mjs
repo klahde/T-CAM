@@ -27,6 +27,7 @@
 import { COMPASS, distanceM } from './db.mjs';
 import { windsForStand, windFit } from './coverage.mjs';
 import { weaponFor, shotFactors } from './hunt-season.mjs';
+import { kindOf, exposure, closedNote } from './stand-types.mjs';
 import { pressureAt, foodAt } from './stand-context.mjs';
 import { scentReaches } from './routes.mjs';
 
@@ -187,7 +188,9 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       if (over.length) add(-15, `a ${windFrom} wind carries your scent toward ${over.join(' and ')}`, 'Y');
     }
 
+    if (huntable === false && closedNote(stand.type)) parts.push({ points: 0, why: closedNote(stand.type).replace(/\bit\b/, 'your scent') });
     for (const f of shot) add(f.points, f.why, 'C');
+    for (const f of exposure(stand.type, sit?.hourly ?? [])) add(f.points, f.why, 'C');
 
     // 2. Thermal, where the ground has enough slope to make one.
     const ground = terrainAt(stand);
@@ -298,6 +301,8 @@ export function rankStands({ stands = [], sit, terrainAt = () => null,
       id: stand.id,
       name: stand.name,
       type: stand.type,
+      typeLabel: kindOf(stand.type).label,
+      shelter: kindOf(stand.type).shelter,
       lat: stand.lat,
       lng: stand.lng,
       total,

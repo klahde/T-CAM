@@ -954,6 +954,13 @@ with one line saying why. The wind for that block decides first, then the time o
 day and the rut, then rain, a turning wind, and how hard you have hunted the stand.
 The times of day come from deer studies, not from your cameras.
 
+**Type of stand.** A tree stand, saddle or tripod is wide open, a ground blind is
+partly closed and a box blind is fully enclosed. The table shows how cold each block
+feels in that kind of stand. Bitter cold, rain and strong wind count against an open
+stand and not a blind. Click a stand on the map to see what its type does about
+wind, scent, rain and being seen, and how well each is known. A closed blind never
+turns a wrong wind into a right one: nobody has measured how much scent one holds.
+
 **Bow or rifle** follows the date. Rifle week is the nine-day gun season, the
 Saturday before Thanksgiving to the Sunday after, and the buttons override it for
 any day. With a rifle:

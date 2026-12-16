@@ -53,6 +53,7 @@ import { CROP_KINDS, CROP_LABELS, COMPASS } from './db.mjs';
 // in the page — the same one-definition rule the crop list follows.
 import { MAX_ZOOM as RADAR_MAX_ZOOM } from './radar.mjs';
 import { CHUNKS, CONDITIONS } from './activity.mjs';
+import { STAND_KINDS } from './stand-types.mjs';
 
 export const mapStyles = `
   .plabel { position: absolute; transform: translate(-50%, -170%); font-size: 11px;
@@ -665,6 +666,9 @@ export const mapStyles = `
   .selpanel ul.reasons li.minus { color: var(--bad); }
   .selpanel .fact { display: flex; justify-content: space-between; gap: 12px;
                     font-size: 12px; padding: 3px 0; color: var(--muted); }
+  .kindfacts { margin: 8px 0; font-size: 13px; } .kindfacts summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+  .kindfacts dl { margin: 4px 0; } .kindfacts dt { font-weight: 600; } .kindfacts dd { margin: 0 0 6px; color: var(--muted); }
+  .kindfacts i { font-style: normal; opacity: .8; }
   .selpanel .fact b { color: var(--ink); font-weight: 600; text-align: right; }
   .selpanel .camrow { font-size: 12px; color: var(--muted); padding: 2px 0; }
   .selpanel .camrow a { color: var(--accent); cursor: pointer; }
@@ -1238,7 +1242,7 @@ function draw() {
     // went is the lanes wherever they exist. Showing the ticked set here would
     // have the tooltip disagree with the ranking on any stand carrying both.
     const pinWinds = s.effectiveWinds && s.effectiveWinds.length ? s.effectiveWinds : s.winds;
-    pin.title = s.name + ' \u2014 ' + s.type.replace('-', ' ')
+    pin.title = s.name + ' \u2014 ' + kindLine(s.type)
       + (pinWinds && pinWinds.length ? ' \u00b7 good on ' + pinWinds.join(', ') : '')
       + (s.nearbyCameras && s.nearbyCameras.length
         ? ' \u00b7 covers ' + s.nearbyCameras.map(c => c.name + ' (' + c.metres + 'm)').join(', ')
@@ -3260,7 +3264,7 @@ function showStandReport(s) {
   closeStandForm();
   clearMapModes();
   selected = { kind: 'stand', id: s.id };
-  panelShell(s.name, s.type.replace('-', ' ')
+  panelShell(s.name, kindLine(s.type)
     + (s.notes ? ' \u00b7 ' + s.notes : ''));
 
   const r = RANKING && RANKING.byId[s.id];
@@ -3297,6 +3301,9 @@ function showStandReport(s) {
         + 'coming sits can judge this stand.'
       : 'Ranking needs the server.'));
   }
+
+  const about = kindFacts(s.type, true);
+  if (about) selPanel.appendChild(about);
 
   // The facts that decide the ranking, so the verdict can be argued with.
   const winds = s.effectiveWinds && s.effectiveWinds.length ? s.effectiveWinds : (s.winds || []);
@@ -3543,8 +3550,21 @@ function showCameraPanel(c) {
   draw();
 }
 
-const TYPES = [['stand','Ladder / hang-on'],['tripod','Tripod'],['ground-blind','Ground blind'],
+const TYPES = [['stand','Tree stand (ladder or hang-on)'],['tripod','Tripod'],['ground-blind','Ground blind'],
                ['box-blind','Box blind'],['saddle','Saddle'],['other','Other']];
+// What each kind does about wind, scent and rain, and how well that is known.
+const KINDS = ${JSON.stringify(STAND_KINDS)};
+const kindLine = type => { const k = KINDS[type] || KINDS.other; return k.label + (k.shelter ? ', ' + k.shelter : ''); };
+function kindFacts(type, open) {
+  const facts = (KINDS[type] || KINDS.other).facts;
+  if (!facts.length) return null;
+  const d = el('details', 'kindfacts'), dl = el('dl');
+  d.open = !!open;
+  d.appendChild(el('summary', null, 'What this type does'));
+  for (const f of facts) { const dd = el('dd', null, f.say + ' '); dd.appendChild(el('i', null, '(' + f.basis + ')')); dl.append(el('dt', null, f.about), dd); }
+  d.append(dl, el('div', 'note', 'Wind decides the suggestion for every type. No one has shown a closed blind makes a wrong wind safe.'));
+  return d;
+}
 
 /** Screen pixel -> coordinates. The inverse of projX/projY, used when a click
  *  on the map has to become a real position for a new pin. */
@@ -3910,7 +3930,11 @@ function openStandForm(stand) {
     if ((stand.type || 'stand') === v) o.selected = true;
     type.appendChild(o);
   }
-  fields.append(el('label', null, 'Type'), type);
+  const typeSay = el('div');
+  const sayType = () => { const k = kindFacts(type.value, false); typeSay.replaceChildren(...(k ? [k] : [])); };
+  type.onchange = sayType;
+  sayType();
+  fields.append(el('label', null, 'Type'), type, typeSay);
 
   // --- shooting lanes -------------------------------------------------------
   // The input you actually have. Mark where you can shoot; the winds follow.

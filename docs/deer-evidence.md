@@ -396,6 +396,27 @@ modelled. The program continues to reason about *the hunter's* scent reaching
 
 ---
 
+## 11. Stand types: what each does about wind, scent and being seen
+
+Looked up 2026-12-15 for `stand-types.mjs`.
+
+| Finding | Number | Tier |
+| --- | --- | --- |
+| Wind chill on exposed skin, at or below 50 °F and above 3 mph ([NWS](https://www.weather.gov/safety/cold-wind-chill-chart)) | 0 °F and 15 mph feels like −19 °F; frostbite in 30 minutes | **A** (physics, not deer) |
+| Wind near the ground under full tree cover ([Forest Service](https://www.fs.usda.gov/rm/pubs_other/rmrs_2013_andrews_p001.pdf)) | about a tenth of the wind above | **B** (a fire model's factor, closed canopy) |
+| Scent from a tree stand, wind checker at 10, 15, 20 and 25 ft, one tree, one day, about 10 mph ([Outdoor Life](https://sports.yahoo.com/articles/best-height-hang-treestand-put-133115162.html)) | from 25 ft it passed over 15 to 20 yards; the author expected a deer at 100 yards to smell him | **D** (one observer, no deer) |
+| A box blind with its windows shut holds in scent ([a maker](https://redneckblinds.com/blogs/hunting/3-box-blind-scent-control-considerations)) | "a large amount", no number, and not all of it | **D** (selling it) |
+| Deer and a new ground blind ([Outdoor Life](https://www.outdoorlife.com/story/hunting/rules-for-more-successful-ground-blinds/)) | a few weeks ahead for mature bucks, or seen from 100 yards | **D** (one blind maker's opinion) |
+| Falls from elevated stands ([Wisconsin DNR](https://dnr.wisconsin.gov/education/OutdoorSkills/TreestandSafety)) | one bowhunter in four has fallen or nearly has | **C** |
+
+**No independent test of scent from any blind was found**, and no study compares
+deer seen or killed by stand type. So the type moves a suggestion only through what
+the weather does to the person: cold, rain and strong wind count against an open
+stand and not against a blind. The thresholds (0 °F, 0.03 in an hour, 22 mph) are
+judgement. Scent claims are printed on the stand with who says so, and never score.
+
+---
+
 ## What this document changed in the code
 
 | Was | Now | Because |

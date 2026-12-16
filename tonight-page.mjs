@@ -219,6 +219,7 @@ function verdictCard(sit) {
     return c;
   }
   c.appendChild(el('div', 'stand', pick.name));
+  if (pick.shelter) c.appendChild(el('div', 'note', pick.typeLabel + ', ' + pick.shelter));
 
   const line = el('div', 'why');
   const rating = el('span', 'pill ' + (RATING_CLASS[sit.rating] || 'muted'), sit.rating || '?');

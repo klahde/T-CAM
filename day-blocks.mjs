@@ -10,6 +10,8 @@
  *      the day about half as much (Deer-Forest time budget, docs/deer-evidence.md
  *      section 5), except around the rut.
  *   3. Does rain, a turning wind, poor sight or a worn-out stand take it down?
+ *   4. Can you sit there? An open stand in bitter cold, rain or a gale is a maybe
+ *      where a blind is not (stand-types.mjs).
  *
  * General deer behaviour, not a pattern learned from these cameras.
  */
@@ -17,6 +19,7 @@
 import { shootingHours } from './legal-light.mjs';
 import { seasonalNormalF } from './movement-model.mjs';
 import { shotFactors } from './hunt-season.mjs';
+import { exposure, feelsLikeF, closedNote } from './stand-types.mjs';
 
 const CUTS = [9, 12, 15, 18].map(h => h * 60);
 /** A piece shorter than this joins its neighbour. */
@@ -79,7 +82,8 @@ export function judge(row, day, block, weapon) {
   const move = movement(day, block);
   if (row.huntable === null) return { verdict: 'unknown', why: row.windFrom ? 'no facing arrow, so the wind cannot be judged' : 'no wind forecast' };
   if (row.huntable === false || (row.windShare !== null && row.windShare < 0.5)) {
-    return { verdict: 'skip', why: `${row.windFrom} wind carries your scent to the deer` };
+    const shut = closedNote(row.type);
+    return { verdict: 'skip', why: `${row.windFrom} wind carries your scent to the deer${shut ? ', and ' + shut : ''}` };
   }
   if (move.level === 0) return { verdict: 'skip', why: move.why };
   // Each of these takes it down to a maybe; two of the heavy ones end it.
@@ -88,6 +92,9 @@ export function judge(row, day, block, weapon) {
   if (rain >= 0.08 * block.hours.length) against.push('heavy rain or snow');
   for (const f of shotFactors(block.hours, weapon)) against.push(f.key === 'sight' ? 'too little to see for a rifle' : 'too windy for a long shot');
   const worst = against.length;
+  const felt = exposure(row.type, block.hours);
+  if (felt.some(f => f.key === 'frostbite')) return { verdict: 'skip', why: felt.find(f => f.key === 'frostbite').why };
+  against.push(...felt.filter(f => f.key !== 'wet' || rain < 0.08 * block.hours.length).map(f => f.why));
   const bad = row.windHours.find(h => h.ok === false);
   if (bad) against.push(`the wind is wrong around ${clock(minutes(bad.time))}`);
   if (row.sideWind) against.push('a crosswind, so only part of the ground stays clean of your scent');
@@ -125,8 +132,9 @@ export function dayPlan(day, { rank, weapon, now = Date.now() }) {
   const byId = new Map();
   ranked.forEach(({ stands }, i) => {
     for (const row of stands) {
-      const s = byId.get(row.id) ?? { id: row.id, name: row.name, cells: [] };
-      s.cells[i] = { ...judge(row, day, blocks[i], weapon), windFrom: row.windFrom, total: row.total };
+      const s = byId.get(row.id) ?? { id: row.id, name: row.name, type: row.type, typeLabel: row.typeLabel, shelter: row.shelter, cells: [] };
+      const feels = feelsLikeF(row.type, blocks[i].hours);
+      s.cells[i] = { ...judge(row, day, blocks[i], weapon), windFrom: row.windFrom, total: row.total, feels: feels === null ? null : Math.round(feels) };
       byId.set(row.id, s);
     }
   });

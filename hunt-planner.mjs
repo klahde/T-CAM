@@ -209,7 +209,7 @@ async function main() {
           windFrom: s.windDir === null ? '?' : compass(s.windDir),
           rating: rate(s.total),
           // Every hour's wind, because a sit is judged on one and hunted in all.
-          hourly: hours.map(h => ({ time: h.time, windDir: h.windDir, wind: h.wind, visibilityFt: h.visibilityFt })),
+          hourly: hours.map(h => ({ time: h.time, windDir: h.windDir, wind: h.wind, visibilityFt: h.visibilityFt, temp: h.temp, precip: h.precip })),
         });
       }
     }
