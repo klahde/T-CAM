@@ -244,6 +244,15 @@ Node's built-in `http` module, so still no dependencies. It binds to
 explicitly pass `--host 0.0.0.0`, which is a deliberate choice because it
 exposes your camera locations to anything else on that network.
 
+### Moving to another computer
+
+Copy the whole folder, with `spypoint-data`, to the new computer and double-click
+`setup-home.cmd`. It copies itself to your user folder, then sets up Node.js, your
+login, the daily sync and phone access, asking before it installs anything. The
+saved login does not travel: Windows ties it to one account on one computer.
+Stop the old computer's copy (`Sync-TrailCam.ps1 -Remove` and
+`Phone-Access.ps1 -Remove`), or tags will end up in two places.
+
 ### From your phone, anywhere
 
 ```powershell
