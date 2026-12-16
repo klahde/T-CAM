@@ -54,3 +54,6 @@ collar-data/*
 
 # Recognition models, fetched by get-recognition.mjs. Large, and not ours to republish.
 recognition/
+
+# A cache Windows PowerShell drops into whatever folder it was started in.
+/Microsoft/

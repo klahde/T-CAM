@@ -94,6 +94,13 @@ if (-not $v -or $v -lt $needNode) {
 }
 Say "Ready ($v)." 'Green'
 
+# What the app needs to look at photos by itself. A packed copy brings it along.
+$seen = & node --disable-warning=ExperimentalWarning get-recognition.mjs --check
+if ("$seen" -match 'Missing' -and (Ask 'Fetch the free photo recognition files (about 155 MB)? Without them tags are less exact.')) {
+    & node --disable-warning=ExperimentalWarning get-recognition.mjs
+    if ($LASTEXITCODE -ne 0) { Say 'That did not finish. Everything else still works; run this again to retry.' 'Yellow' }
+}
+
 # --- 3 and 4. Login, first sync, daily sync -----------------------------------
 Step '3. Your SpyPoint login'
 $credPath = Join-Path $PSScriptRoot '.credentials.xml'
@@ -153,5 +160,7 @@ if (Ask 'Keep this computer from sleeping while it is plugged in? The phone need
 Write-Host ''
 Say 'All set. TrailCam starts by itself whenever you sign in to Windows.' 'Green'
 Say 'On this computer it is at http://127.0.0.1:8787'
-Say 'The address for your phone is a few lines up.'
+Say 'The address for your phone is a few lines up. It is a new one: open it on the phone,'
+Say 'add it to the Home Screen, turn alerts on again, then delete the old TrailCam icon.'
+Say 'Then turn TrailCam off on the old computer, or tags will end up in two places.' 'Yellow'
 exit 0

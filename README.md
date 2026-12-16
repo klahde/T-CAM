@@ -327,12 +327,19 @@ Stop TrailCam before restoring. What was in use is set aside, not deleted.
 
 ### Moving to another computer
 
-Copy the whole folder, with `spypoint-data`, to the new computer and double-click
+```powershell
+node pack-home.mjs E:\
+```
+
+That puts everything in a folder called `TrailCam for home` on that drive, and
+TrailCam can keep running meanwhile. Do not copy the folder by hand: a database in
+use is in more than one file. On the new computer, open it and double-click
 `setup-home.cmd`. It copies itself to your user folder, then sets up Node.js, your
 login, the daily sync and phone access, asking before it installs anything. The
 saved login does not travel: Windows ties it to one account on one computer.
 Stop the old computer's copy (`Sync-TrailCam.ps1 -Remove` and
 `Phone-Access.ps1 -Remove`), or tags will end up in two places.
+The drive then holds exact locations and photos, so wipe it when you are done.
 
 ### From your phone, anywhere
 

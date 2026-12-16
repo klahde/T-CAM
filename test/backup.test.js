@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb, upsertCamera, upsertPhoto, addDetection, createStand, allStands } from '../db.mjs';
 import { backUp, backUpTo, findPlaces, inspect, listBackups, restore, FOLDER, KEEP } from '../backup.mjs';
+import { pack, NAME } from '../pack-home.mjs';
 import { updateAlerts, wanted } from '../alerts.mjs';
 import { saveFact } from '../history.mjs';
 
@@ -95,4 +96,16 @@ test('silence about backups is an alert once there has been one, and never befor
   saveFact(db, 'backups', { 'E:\\X': { at: new Date(NOW - 5 * DAY).toISOString(), error: 'the drive is full' } });
   assert.match(old()[0].body, /Oct 31.*the drive is full/);
   assert.ok(updateAlerts(db, { now: NOW }).some(a => a.kind === 'backup'));
+});
+
+test('packing for another computer takes the newest changes and leaves the login and logs', () => {
+  const { out, db } = camp(), from = tmp('app'), to = tmp('usb');
+  fs.writeFileSync(path.join(from, 'a.mjs'), '1'); fs.writeFileSync(path.join(from, '.credentials.xml'), 'secret'); fs.writeFileSync(path.join(out, 'app.log'), 'log');
+  createStand(db, { name: 'Just now', lat: 44.12, lng: -90.65 });
+  const go = () => pack(to, { from, data: out, files: ['a.mjs'] }), r = go();
+  assert.deepEqual([r.counts.stands, r.photos], [1, 1]);
+  assert.deepEqual(fs.readdirSync(r.place).sort(), ['a.mjs', 'packed-for-home.txt', 'spypoint-data']);
+  assert.deepEqual(fs.readdirSync(path.join(r.place, 'spypoint-data')).sort(), ['photos', 'trailcam.db']);
+  go(); fs.rmSync(path.join(to, NAME, 'packed-for-home.txt')); assert.throws(go, /left alone/);
+  assert.throws(() => pack(path.join(to, 'nowhere'), { from, data: out, files: [] }), /plugged in/);
 });
